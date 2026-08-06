@@ -17,6 +17,14 @@ const file = (path: string, content: string, owner = 'root'): VirtualEntry => ({
   content,
 });
 
+const protectedFile = (path: string, content: string): VirtualEntry => ({
+  path,
+  kind: 'file',
+  owner: 'sek',
+  mode: '----------',
+  content,
+});
+
 const host = (
   id: string,
   ip: string,
@@ -50,7 +58,8 @@ export const createInitialWorld = (seed = 1337): SimulationWorld => ({
       '/root': directory('/root'),
       '/etc': directory('/etc'),
       '/etc/hosts': file('/etc/hosts', '127.0.0.1 localhost\n10.0.8.1 gateway\n'),
-      '/var/log/sek/bootstrap.log': file('/var/log/sek/bootstrap.log', 'SEK bootstrap complete\n'),
+      '/etc/shadow': protectedFile('/etc/shadow', 'root:*:0:0:99999:7:::\n'),
+      '/var/log/sek/bootstrap.log': file('/var/log/sek/bootstrap.log', 'SEK bootstrap complete\ncredential_ref=ops-alpha\n'),
       '/opt/sek': directory('/opt/sek'),
       '/tmp': directory('/tmp'),
     }),

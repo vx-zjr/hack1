@@ -1,0 +1,107 @@
+import { describe, expect, it } from 'vitest';
+import { fileCommands } from './files';
+import { networkCommands } from './network';
+import { shellCommands } from './shell';
+import { sshCommands } from './ssh';
+import { createCommandRegistry } from '../engine/commandRegistry';
+import { executeCommand } from '../engine/executeCommand';
+import type { SimulationWorld } from '../types';
+import { createInitialWorld } from '../world/createInitialWorld';
+
+const registry = createCommandRegistry([...shellCommands, ...fileCommands, ...networkCommands, ...sshCommands]);
+const run = (input: string, world: SimulationWorld) => executeCommand(input, world, registry, 1);
+const text = (result: ReturnType<typeof run>) => result.lines.map((entry) => entry.text).join('\n');
+
+describe('simulated network and SSH commands', () => {
+  it('discovers hosts and services without making a network request', () => {
+    const scanned = run('scan 10.0.8.0/24', createInitialWorld()).world;
+
+    expect(scanned.hosts.node14.discovered).toBe(true);
+    expect(scanned.hosts.node14.services.find((service) => service.port === 22)?.discovered).toBe(true);
+  });
+
+  it('requires discovery and a simulated credential before ssh succeeds', () => {
+    const initial = createInitialWorld();
+    expect(text(run('ssh ops@10.0.8.14', initial))).toContain('host unreachable');
+
+    const discovered = run('scan', initial).world;
+    expect(text(run('ssh ops@10.0.8.14', discovered))).toContain('Permission denied');
+
+    const withCredential = structuredClone(discovered);
+    withCredential.credentials['ops-alpha'].discovered = true;
+    const connected = run('ssh 14', withCredential).world;
+    expect(connected.sessions[connected.activeSessionId]).toMatchObject({
+      id: 'ssh-node14-1', hostId: 'node14', username: 'ops', cwd: '/root', privilege: 'user',
+    });
+  });
+
+  it('reports only literal discovered topology through the real registry', () => {
+    const scanned = run('nmap local', createInitialWorld()).world;
+
+    expect(text(run('ping 10.0.8.14', scanned))).toMatch(/PING.*\n.*ms\n.*ms/s);
+    expect(text(run('ports node14', scanned))).toContain('22');
+    expect(text(run('hosts', scanned))).toContain('node14 10.0.8.14 linux');
+    expect(text(run('netstat', scanned))).toContain('LISTEN');
+    expect(text(run('traceroute 10.0.8.14', scanned))).toContain('10.0.8.0/24');
+    expect(text(run('route', scanned))).toContain('10.0.8.0/24');
+    expect(text(run('whois node14', scanned))).toContain('SIMULATED LOCAL REGISTRY');
+    expect(text(run('inspect node14', scanned))).toContain('service 22/ssh');
+  });
+
+  it('lists stable sessions and returns to local without removing it', () => {
+    const discovered = run('scan', createInitialWorld()).world;
+    discovered.credentials['ops-alpha'].discovered = true;
+    const connected = run('connect ops@node14', discovered).world;
+
+    expect(text(run('sessions', connected))).toContain('* ssh-node14-1 node14 ops /root');
+    const disconnected = run('exit', connected).world;
+    expect(disconnected.activeSessionId).toBe('local');
+    expect(disconnected.sessions.local).toBeDefined();
+    expect(disconnected.sessions['ssh-node14-1']).toBeUndefined();
+  });
+
+  it('defers an ambiguous SSH shorthand until select chooses a discovered host', () => {
+    const discovered = run('scan', createInitialWorld()).world;
+    discovered.credentials['ops-alpha'].discovered = true;
+    const pending = run('ssh node', discovered);
+
+    expect(pending.world.pendingChoice).toMatchObject({ kind: 'host', options: ['node14', 'node27', 'node72'] });
+    expect(text(pending)).toContain('1) node14');
+    const selected = run('select 1', pending.world).world;
+    expect(selected.pendingChoice).toBeNull();
+    expect(selected.sessions[selected.activeSessionId]).toMatchObject({ hostId: 'node14', username: 'ops' });
+  });
+
+  it('discovers the archive key on the root node14 session and keeps copies virtual', () => {
+    const discovered = run('scan', createInitialWorld()).world;
+    discovered.credentials['ops-alpha'].discovered = true;
+    const foothold = run('ssh 14', discovered).world;
+    foothold.sessions[foothold.activeSessionId].privilege = 'root';
+
+    const keyed = run('keys', foothold).world;
+    expect(keyed.credentials['archive-root'].discovered).toBe(true);
+    expect(text(run('fingerprint archive90', keyed))).toContain('host unreachable');
+
+    const pivoted = run('tunnel 10.0.16.0/24', keyed).world;
+    expect(pivoted.routes).toContain('10.0.16.0/24');
+    const archiveDiscovered = run('scan 10.0.16.0/24', pivoted).world;
+    expect(archiveDiscovered.hosts.archive90.discovered).toBe(true);
+    expect(text(run('fingerprint 10.0.16.90', archiveDiscovered))).toContain('archive90');
+
+    const archive = run('ssh root@10.0.16.90', archiveDiscovered).world;
+    const exported = run('scp /srv/archive/objective.enc localhost:/exports/', archive).world;
+    expect(exported.evidence).toContain('objective-exported');
+    expect(exported.hosts.archive90.filesystem['/exports/objective.enc']).toBeUndefined();
+  });
+
+  it('copies simulated files between simulated host filesystems and records proxy routes', () => {
+    const scanned = run('scan', createInitialWorld()).world;
+    const routed = run('proxy 10.0.16.0/24', scanned).world;
+    const copied = run('scp node14:/srv/archive/manifest.db gateway:/tmp/manifest.copy', routed).world;
+
+    expect(copied.routes).toContain('10.0.16.0/24');
+    expect(copied.hosts.gateway.filesystem['/tmp/manifest.copy']).toMatchObject({
+      content: 'archive manifest\n', owner: 'root',
+    });
+  });
+});

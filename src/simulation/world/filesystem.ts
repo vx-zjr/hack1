@@ -46,3 +46,18 @@ const modeBit = (entry: VirtualEntry, session: SimSession, action: 'read' | 'wri
 export const canRead = (entry: VirtualEntry, session: SimSession): boolean => modeBit(entry, session, 'read');
 export const canWrite = (entry: VirtualEntry, session: SimSession): boolean => modeBit(entry, session, 'write');
 export const canExecute = (entry: VirtualEntry, session: SimSession): boolean => modeBit(entry, session, 'execute');
+
+/** Checks execute permission for every existing virtual directory between / and a path. */
+export const canTraversePath = (world: SimulationWorld, sessionId: string, path: string): boolean => {
+  const session = getSession(world, sessionId);
+  const host = getHostForSession(world, sessionId);
+  if (!session || !host) return false;
+  const segments = resolvePath(session.cwd, path).split('/').filter(Boolean);
+  let current = '';
+  for (const segment of segments.slice(0, -1)) {
+    current += `/${segment}`;
+    const entry = host.filesystem[current];
+    if (entry && (entry.kind !== 'directory' || !canExecute(entry, session))) return false;
+  }
+  return true;
+};

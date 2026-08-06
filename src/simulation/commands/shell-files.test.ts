@@ -114,4 +114,22 @@ describe('shell and file commands', () => {
     expect(text(after)).toContain('Permission denied');
     expect(text(after)).not.toContain('/tmp/read-only/secret');
   });
+
+  it('refuses find traversal when any virtual ancestor lacks execute permission', () => {
+    const world = createInitialWorld();
+    world.sessions.local = { ...world.sessions.local, username: 'analyst', privilege: 'user' };
+    world.hosts.gateway.filesystem['/tmp/blocked'] = {
+      path: '/tmp/blocked', kind: 'directory', owner: 'root', mode: 'drwxr--r--',
+    };
+    world.hosts.gateway.filesystem['/tmp/blocked/open'] = {
+      path: '/tmp/blocked/open', kind: 'directory', owner: 'root', mode: 'drwxr-xr-x',
+    };
+    world.hosts.gateway.filesystem['/tmp/blocked/open/secret'] = {
+      path: '/tmp/blocked/open/secret', kind: 'file', owner: 'root', mode: '-rw-r--r--', content: 'secret',
+    };
+
+    const after = run('find /tmp/blocked/open', world);
+    expect(text(after)).toContain('Permission denied');
+    expect(text(after)).not.toContain('/tmp/blocked/open/secret');
+  });
 });

@@ -1,5 +1,5 @@
 import type { CommandHandler, CommandResult, SimulationWorld, VirtualEntry } from '../types';
-import { canExecute, canRead, canWrite, readEntry, resolvePath } from '../world/filesystem';
+import { canExecute, canRead, canTraversePath, canWrite, readEntry, resolvePath } from '../world/filesystem';
 import { getActiveHost, getActiveSession } from '../world/worldQueries';
 
 const line = (text: string, tone: CommandResult['lines'][number]['tone'] = 'normal') => ({ text, tone });
@@ -85,7 +85,7 @@ const find: CommandHandler = {
     const { path, entry } = entryAt(context.world, baseArgument);
     if (path !== '/' && !entry) return { world: context.world, lines: [error('find', path, 'No such file or directory')] };
     if (entry && entry.kind !== 'directory') return { world: context.world, lines: [error('find', path, 'Not a directory')] };
-    if (entry && (!canRead(entry, getActiveSession(context.world)) || !canExecute(entry, getActiveSession(context.world)))) return { world: context.world, lines: [error('find', path, 'Permission denied')] };
+    if (entry && (!canTraversePath(context.world, getActiveSession(context.world).id, path) || !canRead(entry, getActiveSession(context.world)) || !canExecute(entry, getActiveSession(context.world)))) return { world: context.world, lines: [error('find', path, 'Permission denied')] };
     const prefix = path === '/' ? '/' : `${path}/`;
     const results = Object.values(getActiveHost(context.world).filesystem).filter((candidate) => candidate.path.startsWith(prefix) && (!pattern || globMatches(candidate.path.split('/').at(-1) || '', pattern)));
     return { world: context.world, lines: results.sort((a, b) => a.path.localeCompare(b.path)).map((candidate) => line(candidate.path)) };

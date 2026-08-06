@@ -52,8 +52,8 @@ const welcomeBoxes = await getCanvasBoxes(page);
 const welcomeBuffer = await page.screenshot({ path: 'visual-welcome.png', fullPage: false });
 const welcomeCanvas = sampleCanvasRegions(welcomeBuffer, welcomeBoxes);
 
-await page.fill('input[placeholder="operator@hackos"]', '}Ne2@rs=tC');
-await page.fill('input[type="password"]', 'i32+.NfiqrPQ?_');
+await page.fill('input[placeholder="operator@hackos"]', 'test');
+await page.fill('input[type="password"]', '123');
 await page.getByRole('button', { name: /ENTER/ }).click();
 await page.getByText('ACTIVE MODULE').waitFor({ timeout: 140000 });
 const dashboardBoxes = await getCanvasBoxes(page);

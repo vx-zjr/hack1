@@ -50,11 +50,7 @@ Y:\hack1
 
 - Loading page: random 10-15 second boot sequence contained inside a centered
   loading panel. The panel uses `public/assets/loading-bg.png` as its background
-  image, instead of making the loading treatment fill the whole screen. Startup
-  also performs time validation using public network time when available, then
-  local time as fallback. After `2026-05-18 00:00:00` China time, the app shows
-  `时间验证过期，数据已经清除`, clears local browser storage, and does not enter the
-  welcome page.
+  image, instead of making the loading treatment fill the whole screen.
 - Welcome page: React/TypeScript rebuild of the original `welcomeweb` hacker layout,
   including glitch typography, terminal input styling, scanlines, status strip, and
   the right-side 3D entity. Removed the requested `tribe`, model name/index, `form`,
@@ -64,7 +60,7 @@ Y:\hack1
   uses the machine's direct public egress IP; set `HACKOS_PROXY_SERVER=http://127.0.0.1:7890`
   only if the app itself should use the local Clash proxy.
 - Login: required-field validation plus the specified demo credentials:
-  username `}Ne2@rs=tC`, password `i32+.NfiqrPQ?_`. Every submission enters the
+  username `test`, password `123`. Every submission enters the
   cloud verification page for a random 5-10 seconds before success or failure is
   resolved; empty fields return to the welcome page with inline required-field
   messages after that verification sequence.
@@ -136,8 +132,6 @@ the app launch stable even when that variable is set globally in the shell.
 - The first complete path to the dashboard intentionally takes about 69-85 seconds
   because the requested loading, auth, 30 second injection, and TTY timings are
   preserved.
-- The app expires after `2026-05-18 00:00:00` China time. If public time APIs are
-  unavailable, expiration uses the local machine clock.
 - The two-minute special-module loading and long download page are simulated UI
   states only. They do not create files, call external APIs, query accounts, or
   download data.

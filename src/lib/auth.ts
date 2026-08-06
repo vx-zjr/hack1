@@ -1,5 +1,5 @@
-export const VALID_USERNAME = '}Ne2@rs=tC';
-export const VALID_PASSWORD = 'i32+.NfiqrPQ?_';
+export const VALID_USERNAME = 'test';
+export const VALID_PASSWORD = '123';
 
 export type AuthResult =
   | { ok: true }

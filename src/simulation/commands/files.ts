@@ -1,5 +1,5 @@
 import type { CommandHandler, CommandResult, SimulationWorld, VirtualEntry } from '../types';
-import { canRead, canWrite, readEntry, resolvePath } from '../world/filesystem';
+import { canExecute, canRead, canWrite, readEntry, resolvePath } from '../world/filesystem';
 import { getActiveHost, getActiveSession } from '../world/worldQueries';
 
 const line = (text: string, tone: CommandResult['lines'][number]['tone'] = 'normal') => ({ text, tone });
@@ -85,7 +85,7 @@ const find: CommandHandler = {
     const { path, entry } = entryAt(context.world, baseArgument);
     if (path !== '/' && !entry) return { world: context.world, lines: [error('find', path, 'No such file or directory')] };
     if (entry && entry.kind !== 'directory') return { world: context.world, lines: [error('find', path, 'Not a directory')] };
-    if (entry && !canRead(entry, getActiveSession(context.world))) return { world: context.world, lines: [error('find', path, 'Permission denied')] };
+    if (entry && (!canRead(entry, getActiveSession(context.world)) || !canExecute(entry, getActiveSession(context.world)))) return { world: context.world, lines: [error('find', path, 'Permission denied')] };
     const prefix = path === '/' ? '/' : `${path}/`;
     const results = Object.values(getActiveHost(context.world).filesystem).filter((candidate) => candidate.path.startsWith(prefix) && (!pattern || globMatches(candidate.path.split('/').at(-1) || '', pattern)));
     return { world: context.world, lines: results.sort((a, b) => a.path.localeCompare(b.path)).map((candidate) => line(candidate.path)) };
@@ -97,9 +97,11 @@ const baseName = (path: string) => path.slice(path.lastIndexOf('/') + 1);
 
 const writableParent = (world: SimulationWorld, command: string, path: string) => {
   const parentPath = parentOf(path);
-  const { entry } = entryAt(world, parentPath);
+  const { entry: lookedUpParent } = entryAt(world, parentPath);
+  const entry = parentPath === '/'
+    ? { path: '/', kind: 'directory' as const, owner: 'root', mode: 'drwxr-xr-x' }
+    : lookedUpParent;
   const session = getActiveSession(world);
-  if (parentPath === '/') return undefined;
   if (!entry) return error(command, parentPath, 'No such file or directory');
   if (entry.kind !== 'directory') return error(command, parentPath, 'Not a directory');
   if (!canWrite(entry, session)) return error(command, parentPath, 'Permission denied');
@@ -121,6 +123,7 @@ const copyOrMove = (command: 'cp' | 'mv', args: string[], context: { world: Simu
   if (!canWrite(source, session) && command === 'mv') return { world: context.world, lines: [error(command, sourceResult.path, 'Permission denied')] };
   const suppliedDestination = entryAt(context.world, destinationArgument);
   const destinationPath = suppliedDestination.entry?.kind === 'directory' ? resolvePath(suppliedDestination.path, baseName(sourceResult.path)) : suppliedDestination.path;
+  if (command === 'mv' && destinationPath === sourceResult.path) return { world: context.world, lines: [] };
   const parentFailure = writableParent(context.world, command, destinationPath);
   if (parentFailure) return { world: context.world, lines: [parentFailure] };
   if (suppliedDestination.entry && !canWrite(suppliedDestination.entry, session)) return { world: context.world, lines: [error(command, suppliedDestination.path, 'Permission denied')] };

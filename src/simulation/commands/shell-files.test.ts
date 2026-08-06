@@ -80,4 +80,38 @@ describe('shell and file commands', () => {
     const after = run('kill 101', world).world;
     expect(after.hosts.gateway.processes[0].state).toBe('stopped');
   });
+
+  it('refuses copies into the virtual root when the active user cannot write it', () => {
+    const world = createInitialWorld();
+    world.sessions.local = { ...world.sessions.local, username: 'analyst', privilege: 'user' };
+
+    const after = run('cp /etc/hosts /owned', world);
+    expect(text(after)).toContain('Permission denied');
+    expect(after.world.hosts.gateway.filesystem['/owned']).toBeUndefined();
+  });
+
+  it('preserves a virtual file when mv resolves the destination to its own path', () => {
+    const world = createInitialWorld();
+    world.hosts.gateway.filesystem['/tmp/a'] = {
+      path: '/tmp/a', kind: 'file', owner: 'root', mode: '-rw-r--r--', content: 'keep me',
+    };
+
+    const after = run('mv /tmp/a /tmp/a', world).world;
+    expect(after.hosts.gateway.filesystem['/tmp/a']?.content).toBe('keep me');
+  });
+
+  it('refuses find traversal through a readable but non-executable virtual directory', () => {
+    const world = createInitialWorld();
+    world.sessions.local = { ...world.sessions.local, username: 'analyst', privilege: 'user' };
+    world.hosts.gateway.filesystem['/tmp/read-only'] = {
+      path: '/tmp/read-only', kind: 'directory', owner: 'root', mode: 'drwxr--r--',
+    };
+    world.hosts.gateway.filesystem['/tmp/read-only/secret'] = {
+      path: '/tmp/read-only/secret', kind: 'file', owner: 'root', mode: '-rw-r--r--', content: 'secret',
+    };
+
+    const after = run('find /tmp/read-only', world);
+    expect(text(after)).toContain('Permission denied');
+    expect(text(after)).not.toContain('/tmp/read-only/secret');
+  });
 });

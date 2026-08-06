@@ -48,4 +48,35 @@ describe('executeCommand', () => {
     expect(execution.world.transcript).toEqual([{ id: 'line-1', text: 'hello', tone: 'success', timestamp: 99 }]);
     expect(execution.world.nextLineSequence).toBe(2);
   });
+
+  it('keeps only the newest bounded history and transcript entries', () => {
+    const world = createInitialWorld();
+    world.history = Array.from({ length: 500 }, (_, index) => `command-${index}`);
+    world.transcript = Array.from({ length: 2_000 }, (_, index) => ({
+      id: `old-${index}`,
+      text: `old-${index}`,
+      tone: 'normal' as const,
+      timestamp: index,
+    }));
+    const handler: CommandHandler = {
+      name: 'complete',
+      aliases: [],
+      usage: 'complete',
+      summary: 'Writes completion output.',
+      execute: (_args, context) => ({
+        world: context.world,
+        lines: [{ text: 'complete', tone: 'success' }],
+      }),
+    };
+
+    const execution = executeCommand('complete', world, createCommandRegistry([handler]), 7);
+
+    expect(world.history).toHaveLength(500);
+    expect(execution.world.history).toHaveLength(500);
+    expect(execution.world.history[0]).toBe('command-1');
+    expect(execution.world.history.at(-1)).toBe('complete');
+    expect(execution.world.transcript).toHaveLength(2_000);
+    expect(execution.world.transcript[0].id).toBe('old-1');
+    expect(execution.world.transcript.at(-1)).toEqual({ id: 'line-1', text: 'complete', tone: 'success', timestamp: 7 });
+  });
 });

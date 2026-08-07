@@ -140,6 +140,20 @@ describe('simulated network and SSH commands', () => {
     expect(second.nextSessionSequence).toBe(3);
   });
 
+  it('refuses SSH connections when the session sequence is exhausted', () => {
+    const discovered = run('scan', createInitialWorld()).world;
+    discovered.credentials['ops-alpha'].discovered = true;
+    discovered.nextSessionSequence = Number.MAX_SAFE_INTEGER;
+
+    const result = run('ssh 14', discovered);
+
+    expect(text(result)).toContain('ssh: session sequence exhausted');
+    expect(result.lines).toContainEqual({ text: 'ssh: session sequence exhausted', tone: 'danger' });
+    expect(result.world.activeSessionId).toBe('local');
+    expect(result.world.sessions).toEqual(discovered.sessions);
+    expect(result.world.nextSessionSequence).toBe(Number.MAX_SAFE_INTEGER);
+  });
+
   it('uses the archive subnet for default and local scans in an archive session', () => {
     const routed = run('tunnel 10.0.16.0/24', createInitialWorld()).world;
     const discovered = run('scan 10.0.16.0/24', routed).world;

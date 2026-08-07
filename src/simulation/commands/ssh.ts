@@ -25,6 +25,9 @@ const connectToHost = (world: SimulationWorld, host: SimHost, requestedUser: str
 
   const user = requestedUser || credentialUser(credential);
   const ordinal = world.nextSessionSequence;
+  if (!Number.isSafeInteger(ordinal) || ordinal < 1 || ordinal >= Number.MAX_SAFE_INTEGER) {
+    return { world, lines: [line('ssh: session sequence exhausted', 'danger')] };
+  }
   const id = `ssh-${host.id}-${ordinal}`;
   const session = {
     id,

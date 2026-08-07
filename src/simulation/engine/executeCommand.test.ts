@@ -79,4 +79,29 @@ describe('executeCommand', () => {
     expect(execution.world.transcript[0].id).toBe('old-1');
     expect(execution.world.transcript.at(-1)).toEqual({ id: 'line-1', text: 'complete', tone: 'success', timestamp: 7 });
   });
+
+  it('allocates collision-free safe line IDs for a multi-line command at the sequence boundary', () => {
+    const world = createInitialWorld();
+    world.nextLineSequence = Number.MAX_SAFE_INTEGER;
+    world.transcript = [{ id: 'line-1', text: 'existing', tone: 'normal', timestamp: 1 }];
+    const handler: CommandHandler = {
+      name: 'two-lines', aliases: [], usage: 'two-lines', summary: 'Writes two output lines.',
+      execute: (_args, context) => ({
+        world: context.world,
+        lines: [{ text: 'first', tone: 'success' }, { text: 'second', tone: 'success' }],
+      }),
+    };
+
+    const execution = executeCommand('two-lines', world, createCommandRegistry([handler]), 9);
+    const ids = execution.world.transcript.map((line) => line.id);
+    const generated = execution.world.transcript.slice(-2).map((line) => line.id);
+
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(generated).not.toContain('line-1');
+    expect(generated.every((id) => {
+      const ordinal = Number(id.slice('line-'.length));
+      return Number.isSafeInteger(ordinal) && ordinal > 0;
+    })).toBe(true);
+    expect(execution.world.nextLineSequence).toBe(Number.MAX_SAFE_INTEGER);
+  });
 });

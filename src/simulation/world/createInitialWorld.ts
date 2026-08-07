@@ -1,6 +1,7 @@
 import type { MissionId, SimHost, SimulationWorld, VirtualEntry } from '../types';
 
 const subnet = '10.0.8.0/24';
+const archiveSubnet = '10.0.16.0/24';
 
 const directory = (path: string, owner = 'root'): VirtualEntry => ({
   path,
@@ -74,10 +75,13 @@ export const createInitialWorld = (seed = 1337): SimulationWorld => ({
     app61: host('app61', '10.0.8.61', 'application', false),
     node72: host('node72', '10.0.8.72', 'linux', false),
     camera83: host('camera83', '10.0.8.83', 'camera', false),
-    archive90: host('archive90', '10.0.8.90', 'nas', false, {
-      '/srv/archive/objective.enc': file('/srv/archive/objective.enc', 'encrypted objective\n'),
-      '/exports': directory('/exports'),
-    }),
+    archive90: {
+      ...host('archive90', '10.0.8.90', 'nas', false, {
+        '/srv/archive/objective.enc': file('/srv/archive/objective.enc', 'encrypted objective\n'),
+        '/exports': directory('/exports'),
+      }),
+      subnet: archiveSubnet,
+    },
   },
   credentials: {
     'ops-alpha': {
@@ -107,6 +111,7 @@ export const createInitialWorld = (seed = 1337): SimulationWorld => ({
   },
   sessionOrder: ['local'],
   activeSessionId: 'local',
+  nextSessionSequence: 1,
   missions: {
     recon: mission('recon', 'available'),
     foothold: mission('foothold', 'locked'),

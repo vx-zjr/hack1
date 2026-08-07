@@ -71,6 +71,7 @@ export type SimulationWorld = {
   sessions: Record<string, SimSession>;
   sessionOrder: string[];
   activeSessionId: string;
+  nextSessionSequence: number;
   missions: Record<MissionId, MissionState>;
   activeMissionId: MissionId | null;
   evidence: string[];
@@ -80,7 +81,7 @@ export type SimulationWorld = {
   nextLineSequence: number;
   settings: SimulationSettings;
   pendingConfirmation: null | { kind: 'reset-all'; token: 'RESET' };
-  pendingChoice: null | { kind: 'host'; options: string[] };
+  pendingChoice: null | { kind: 'host'; options: string[]; username?: string };
 };
 
 export type CommandContext = { world: SimulationWorld; now: number };

@@ -24,7 +24,7 @@ const connectToHost = (world: SimulationWorld, host: SimHost, requestedUser: str
   if (!credential) return { world, lines: [line(`ssh: ${simulatedAddress(host)}: Permission denied`, 'danger')] };
 
   const user = requestedUser || credentialUser(credential);
-  const ordinal = world.sessionOrder.filter((sessionId) => sessionId.startsWith(`ssh-${host.id}-`)).length + 1;
+  const ordinal = world.nextSessionSequence;
   const id = `ssh-${host.id}-${ordinal}`;
   const session = {
     id,
@@ -35,7 +35,7 @@ const connectToHost = (world: SimulationWorld, host: SimHost, requestedUser: str
     connectedAt: now,
   };
   return {
-    world: { ...world, sessions: { ...world.sessions, [id]: session }, sessionOrder: [...world.sessionOrder, id], activeSessionId: id, pendingChoice: null },
+    world: { ...world, sessions: { ...world.sessions, [id]: session }, sessionOrder: [...world.sessionOrder, id], activeSessionId: id, nextSessionSequence: ordinal + 1, pendingChoice: null },
     lines: [line(`connected to ${host.hostname} (${simulatedAddress(host)}) as ${user}`, 'success')],
   };
 };
@@ -50,7 +50,7 @@ const ssh: CommandHandler = {
     if (!matches.length) return { world: context.world, lines: [line(`ssh: ${target}: host unreachable`, 'danger')] };
     if (matches.length > 1) {
       return {
-        world: { ...context.world, pendingChoice: { kind: 'host', options: matches.map((host) => host.id) } },
+        world: { ...context.world, pendingChoice: { kind: 'host', options: matches.map((host) => host.id), ...(username ? { username } : {}) } },
         lines: [line(`ssh: ${target}: ambiguous simulated host; select a candidate`, 'warning'), ...matches.map((host, index) => line(`${index + 1}) ${host.hostname} ${simulatedAddress(host)}`))],
       };
     }
@@ -67,7 +67,7 @@ const select: CommandHandler = {
     if (!Number.isInteger(index) || index < 1 || index > pending.options.length) return { world: context.world, lines: [line('select: invalid host choice', 'danger')] };
     const host = findSimHost(context.world, pending.options[index - 1]);
     if (!host) return { world: { ...context.world, pendingChoice: null }, lines: [line('select: host unavailable', 'danger')] };
-    return connectToHost(context.world, host, undefined, context.now);
+    return connectToHost({ ...context.world, pendingChoice: null }, host, pending.username, context.now);
   },
 };
 

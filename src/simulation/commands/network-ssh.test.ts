@@ -104,4 +104,53 @@ describe('simulated network and SSH commands', () => {
       content: 'archive manifest\n', owner: 'root',
     });
   });
+
+  it('refuses direct pivot-host scans until its simulated subnet is routed', () => {
+    const initial = createInitialWorld();
+
+    for (const target of ['10.0.16.90', 'archive90']) {
+      const result = run(`scan ${target}`, initial);
+      expect(result.world.hosts.archive90.discovered).toBe(false);
+      expect(text(result)).toContain('no simulated hosts in route');
+    }
+  });
+
+  it('preserves an explicit SSH username through an ambiguous host selection', () => {
+    const discovered = run('scan', createInitialWorld()).world;
+    discovered.credentials['ops-alpha'].discovered = true;
+
+    const pending = run('ssh root@node', discovered);
+    expect(pending.world.pendingChoice).toMatchObject({
+      kind: 'host', options: ['node14', 'node27', 'node72'], username: 'root',
+    });
+
+    const selected = run('select 1', pending.world);
+    expect(text(selected)).toContain('Permission denied');
+    expect(selected.world.activeSessionId).toBe('local');
+  });
+
+  it('never reuses an SSH session ordinal after disconnect', () => {
+    const discovered = run('scan', createInitialWorld()).world;
+    discovered.credentials['ops-alpha'].discovered = true;
+    const first = run('ssh 14', discovered).world;
+    const disconnected = run('disconnect', first).world;
+    const second = run('ssh 14', disconnected).world;
+
+    expect(second.activeSessionId).toBe('ssh-node14-2');
+    expect(second.nextSessionSequence).toBe(3);
+  });
+
+  it('uses the archive subnet for default and local scans in an archive session', () => {
+    const routed = run('tunnel 10.0.16.0/24', createInitialWorld()).world;
+    const discovered = run('scan 10.0.16.0/24', routed).world;
+    discovered.credentials['archive-root'].discovered = true;
+    const archiveSession = run('ssh root@10.0.16.90', discovered).world;
+
+    for (const input of ['scan', 'scan local']) {
+      const scanned = run(input, structuredClone(archiveSession));
+      expect(scanned.world.hosts.archive90.subnet).toBe('10.0.16.0/24');
+      expect(scanned.world.hosts.node14.discovered).toBe(false);
+      expect(text(scanned)).toContain('archive90');
+    }
+  });
 });

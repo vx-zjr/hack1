@@ -18,16 +18,9 @@ const serviceCatalog: Record<string, ServiceDefinition[]> = {
   archive90: [{ port: 22, name: 'ssh', version: 'OpenSSH 9.3' }],
 };
 
-const archiveSubnet = '10.0.16.0/24';
-
 export const simulatedAddress = (host: SimHost): string => host.id === 'archive90' ? '10.0.16.90' : host.ip;
 
-const inSubnet = (host: SimHost, subnet: string): boolean => {
-  if (host.id === 'archive90') return subnet === archiveSubnet;
-  const [network, prefix] = subnet.split('/');
-  if (prefix !== '24') return false;
-  return host.ip.startsWith(`${network.split('.').slice(0, 3).join('.')}.`);
-};
+const inSubnet = (host: SimHost, subnet: string): boolean => host.subnet === subnet;
 
 const discoverHost = (host: SimHost): SimHost => ({
   ...host,
@@ -65,10 +58,10 @@ const scan: CommandHandler = {
   name: 'scan', aliases: ['nmap'], usage: 'scan [subnet|host|local]', summary: 'Discover simulated hosts and services.',
   execute: (args, context) => {
     const requested = args[0] === 'local' || !args[0] ? getActiveHost(context.world).subnet : args[0];
-    const activeSubnet = context.world.routes.includes(requested) || requested === getActiveHost(context.world).subnet;
+    const activeSubnet = context.world.routes.includes(requested);
     const candidates = requested.includes('/')
       ? (activeSubnet ? Object.values(context.world.hosts).filter((host) => inSubnet(host, requested)) : [])
-      : matchingSimHosts(context.world, requested, false);
+      : matchingSimHosts(context.world, requested, false).filter((host) => context.world.routes.includes(host.subnet));
     if (!candidates.length) return { world: context.world, lines: [line(`scan: ${requested}: no simulated hosts in route`, 'warning')] };
 
     const hosts = { ...context.world.hosts };

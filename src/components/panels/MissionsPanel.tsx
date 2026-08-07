@@ -4,18 +4,19 @@ import type { MissionId, SimulationWorld } from '../../simulation/types';
 
 type MissionsPanelProps = {
   world: SimulationWorld;
+  modal: boolean;
   onClose: () => void;
 };
 
 const missionIds = Object.keys(missionDefinitions) as MissionId[];
 
-export function MissionsPanel({ world, onClose }: MissionsPanelProps) {
+export function MissionsPanel({ world, modal, onClose }: MissionsPanelProps) {
   return (
     <aside
       className="support-panel support-panel--missions"
       data-testid="missions-panel"
       role="dialog"
-      aria-modal="false"
+      aria-modal={modal}
       aria-labelledby="missions-panel-title"
     >
       <header className="support-panel__header">

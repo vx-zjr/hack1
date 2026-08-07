@@ -4,13 +4,14 @@ import type { SimulationSettings } from '../../simulation/types';
 
 type SettingsPanelProps = {
   settings: SimulationSettings;
+  modal: boolean;
   onClose: () => void;
   onSettingChange: <K extends keyof SimulationSettings>(key: K, value: SimulationSettings[K]) => void;
   onReset: (confirmation: string) => boolean;
   onFeedback: (kind: 'success' | 'warning') => void;
 };
 
-export function SettingsPanel({ settings, onClose, onSettingChange, onReset, onFeedback }: SettingsPanelProps) {
+export function SettingsPanel({ settings, modal, onClose, onSettingChange, onReset, onFeedback }: SettingsPanelProps) {
   const [confirmation, setConfirmation] = useState('');
   const [resetMessage, setResetMessage] = useState('');
 
@@ -32,7 +33,7 @@ export function SettingsPanel({ settings, onClose, onSettingChange, onReset, onF
       className="support-panel support-panel--settings"
       data-testid="settings-panel"
       role="dialog"
-      aria-modal="false"
+      aria-modal={modal}
       aria-labelledby="settings-panel-title"
     >
       <header className="support-panel__header">

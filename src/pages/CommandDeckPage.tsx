@@ -7,7 +7,7 @@ import { SettingsPanel } from '../components/panels/SettingsPanel';
 import { TelemetryPanel } from '../components/panels/TelemetryPanel';
 import { CommandPrompt } from '../components/terminal/CommandPrompt';
 import { TerminalPane } from '../components/terminal/TerminalPane';
-import { playUiSound } from '../lib/sound';
+import { getResultSoundKind, playUiSound, primeUiSound } from '../lib/sound';
 import type { SimulationSettings } from '../simulation/types';
 import type { PanelId } from '../store/useSimulationStore';
 import { useSimulationStore } from '../store/useSimulationStore';
@@ -26,8 +26,9 @@ function LocalClock() {
 export default function CommandDeckPage() {
   const { world, activePanel, submitCommand, selectSession, setPanel, setSetting, resetWorld } = useSimulationStore();
   const [command, setCommand] = useState('');
+  const [modalPanels, setModalPanels] = useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 900px)').matches);
   const panelTriggerRef = useRef<HTMLElement | null>(null);
-  const pendingResultSoundRef = useRef(false);
+  const pendingResultSoundRef = useRef<null | { previousLineId: string | null }>(null);
   const session = world.sessions[world.activeSessionId];
   const host = world.hosts[session.hostId];
   const promptLabel = `${session.username}@${host.hostname}:${session.cwd}${session.privilege === 'root' ? '#' : '$'}`;
@@ -48,32 +49,75 @@ export default function CommandDeckPage() {
   };
 
   useEffect(() => {
+    const query = window.matchMedia('(max-width: 900px)');
+    const updatePanelMode = (event: MediaQueryListEvent) => setModalPanels(event.matches);
+    setModalPanels(query.matches);
+    query.addEventListener('change', updatePanelMode);
+    return () => query.removeEventListener('change', updatePanelMode);
+  }, []);
+
+  useEffect(() => {
     if (activePanel === null) return;
     document.querySelector<HTMLButtonElement>(`[data-testid="${activePanel}-panel"] [data-panel-close]`)?.focus({ preventScroll: true });
   }, [activePanel]);
 
   useEffect(() => {
+    if (!modalPanels || activePanel === null) return;
+    const coveredSurfaces = document.querySelectorAll<HTMLElement>('.navigation-rail, .terminal-workspace, .telemetry-panel');
+    coveredSurfaces.forEach((surface) => {
+      surface.inert = true;
+      surface.setAttribute('aria-hidden', 'true');
+    });
+    return () => coveredSurfaces.forEach((surface) => {
+      surface.inert = false;
+      surface.removeAttribute('aria-hidden');
+    });
+  }, [activePanel, modalPanels]);
+
+  useEffect(() => {
     if (activePanel === null) return;
     const handleEscape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      event.preventDefault();
-      closePanel();
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closePanel();
+        return;
+      }
+      if (event.key !== 'Tab' || !modalPanels) return;
+      const panel = document.querySelector<HTMLElement>(`[data-testid="${activePanel}-panel"]`);
+      if (panel === null) return;
+      const focusable = [...panel.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [href], [tabindex]:not([tabindex="-1"])')]
+        .filter((element) => element.getClientRects().length > 0);
+      const first = focusable.at(0);
+      const last = focusable.at(-1);
+      if (first === undefined || last === undefined) return;
+      if (event.shiftKey && (document.activeElement === first || !panel.contains(document.activeElement))) {
+        event.preventDefault();
+        last.focus({ preventScroll: true });
+      } else if (!event.shiftKey && (document.activeElement === last || !panel.contains(document.activeElement))) {
+        event.preventDefault();
+        first.focus({ preventScroll: true });
+      }
     };
     window.addEventListener('keydown', handleEscape);
     return () => window.removeEventListener('keydown', handleEscape);
-  }, [activePanel]);
+  }, [activePanel, modalPanels]);
 
   useEffect(() => {
-    if (!pendingResultSoundRef.current) return;
-    pendingResultSoundRef.current = false;
-    const tone = world.transcript.at(-1)?.tone;
-    if (tone === 'success') playUiSound('success', world.settings.sound);
-    else if (tone === 'warning' || tone === 'danger') playUiSound('warning', world.settings.sound);
+    const pending = pendingResultSoundRef.current;
+    if (pending === null) return;
+    pendingResultSoundRef.current = null;
+    const previousIndex = pending.previousLineId === null
+      ? -1
+      : world.transcript.findIndex((line) => line.id === pending.previousLineId);
+    const resultLines = previousIndex < 0 ? world.transcript : world.transcript.slice(previousIndex + 1);
+    const resultSound = getResultSoundKind(resultLines.map((line) => line.tone));
+    if (resultSound !== null) playUiSound(resultSound, world.settings.sound);
   }, [world.nextLineSequence, world.settings.sound, world.transcript]);
 
   const handleSubmit = (input: string) => {
+    if (input.trim().toLowerCase() === 'sound on') primeUiSound(true);
     playUiSound('key', world.settings.sound);
-    pendingResultSoundRef.current = true;
+    pendingResultSoundRef.current = { previousLineId: world.transcript.at(-1)?.id ?? null };
     submitCommand(input);
   };
 
@@ -83,6 +127,7 @@ export default function CommandDeckPage() {
   };
 
   const handleSettingChange = <K extends keyof SimulationSettings>(key: K, value: SimulationSettings[K]) => {
+    if (key === 'sound' && value === true) primeUiSound(true);
     setSetting(key, value);
     playUiSound('success', key === 'sound' ? Boolean(value) : world.settings.sound);
   };
@@ -137,12 +182,13 @@ export default function CommandDeckPage() {
         />
 
         {activePanel === 'sessions' ? (
-          <SessionsPanel world={world} onClose={closePanel} onSelectSession={handleSessionSelect} />
+          <SessionsPanel world={world} modal={modalPanels} onClose={closePanel} onSelectSession={handleSessionSelect} />
         ) : null}
-        {activePanel === 'missions' ? <MissionsPanel world={world} onClose={closePanel} /> : null}
+        {activePanel === 'missions' ? <MissionsPanel world={world} modal={modalPanels} onClose={closePanel} /> : null}
         {activePanel === 'settings' ? (
           <SettingsPanel
             settings={world.settings}
+            modal={modalPanels}
             onClose={closePanel}
             onSettingChange={handleSettingChange}
             onReset={resetWorld}

@@ -3,17 +3,18 @@ import type { SimulationWorld } from '../../simulation/types';
 
 type SessionsPanelProps = {
   world: SimulationWorld;
+  modal: boolean;
   onClose: () => void;
   onSelectSession: (sessionId: string) => void;
 };
 
-export function SessionsPanel({ world, onClose, onSelectSession }: SessionsPanelProps) {
+export function SessionsPanel({ world, modal, onClose, onSelectSession }: SessionsPanelProps) {
   return (
     <aside
       className="support-panel"
       data-testid="sessions-panel"
       role="dialog"
-      aria-modal="false"
+      aria-modal={modal}
       aria-labelledby="sessions-panel-title"
     >
       <header className="support-panel__header">

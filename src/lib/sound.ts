@@ -1,3 +1,5 @@
+import type { OutputTone } from '../simulation/types';
+
 export type UiSoundKind = 'key' | 'success' | 'warning' | 'session';
 
 export type SoundNote = {
@@ -12,63 +14,122 @@ const SOUND_PATTERNS: Record<UiSoundKind, readonly SoundNote[]> = {
   session: [{ frequency: 520, duration: 0.04 }, { frequency: 720, duration: 0.05 }],
 };
 
-let audioContext: AudioContext | null = null;
-let closeTimer: number | undefined;
+type UiOscillator = {
+  type: string;
+  frequency: { setValueAtTime: (value: number, startTime: number) => unknown };
+  connect: (destination: UiGain) => unknown;
+  disconnect: () => void;
+  addEventListener: (type: 'ended', listener: () => void, options: { once: boolean }) => void;
+  start: (startTime: number) => void;
+  stop: (stopTime: number) => void;
+};
+
+type UiGain = {
+  gain: {
+    setValueAtTime: (value: number, startTime: number) => unknown;
+    exponentialRampToValueAtTime: (value: number, endTime: number) => unknown;
+  };
+  connect: (destination: unknown) => unknown;
+  disconnect: () => void;
+};
+
+export type UiAudioContext = {
+  state: 'suspended' | 'running' | 'closed';
+  currentTime: number;
+  destination: unknown;
+  createOscillator: () => UiOscillator;
+  createGain: () => UiGain;
+  resume: () => Promise<unknown>;
+  close: () => Promise<unknown>;
+};
+
+export type UiAudioContextFactory = () => UiAudioContext | null;
 
 export const getSoundPattern = (kind: UiSoundKind): readonly SoundNote[] => SOUND_PATTERNS[kind];
 
-const getAudioContext = (): AudioContext | null => {
+export const getResultSoundKind = (tones: readonly OutputTone[]): 'success' | 'warning' | null => {
+  if (tones.some((tone) => tone === 'danger' || tone === 'warning')) return 'warning';
+  if (tones.includes('success')) return 'success';
+  return null;
+};
+
+const createBrowserAudioContext: UiAudioContextFactory = () => {
   if (typeof window === 'undefined') return null;
   const AudioContextConstructor = window.AudioContext
     ?? (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
   if (AudioContextConstructor === undefined) return null;
-  if (audioContext !== null && audioContext.state !== 'closed') return audioContext;
 
   try {
-    audioContext = new AudioContextConstructor();
-    return audioContext;
+    return new AudioContextConstructor() as unknown as UiAudioContext;
   } catch {
-    audioContext = null;
     return null;
   }
 };
 
-export const playUiSound = (kind: UiSoundKind, enabled: boolean): void => {
-  if (!enabled) return;
-  const context = getAudioContext();
-  if (context === null) return;
+export const createUiSoundController = (factory: UiAudioContextFactory) => {
+  let context: UiAudioContext | null = null;
+  let closeTimer: ReturnType<typeof globalThis.setTimeout> | undefined;
 
-  if (closeTimer !== undefined) window.clearTimeout(closeTimer);
-  if (context.state === 'suspended') void context.resume().catch(() => undefined);
+  const getContext = (): UiAudioContext | null => {
+    if (context !== null && context.state !== 'closed') return context;
+    context = factory();
+    return context;
+  };
 
-  const startAt = context.currentTime + 0.005;
-  let offset = 0;
-  for (const note of getSoundPattern(kind)) {
-    const oscillator = context.createOscillator();
-    const gain = context.createGain();
-    const noteStart = startAt + offset;
-    const noteEnd = noteStart + note.duration;
+  const resume = (target: UiAudioContext) => {
+    if (target.state === 'suspended') void target.resume().catch(() => undefined);
+  };
 
-    oscillator.type = 'sine';
-    oscillator.frequency.setValueAtTime(note.frequency, noteStart);
-    gain.gain.setValueAtTime(0.0001, noteStart);
-    gain.gain.exponentialRampToValueAtTime(0.045, noteStart + Math.min(0.006, note.duration / 3));
-    gain.gain.exponentialRampToValueAtTime(0.0001, noteEnd);
-    oscillator.connect(gain);
-    gain.connect(context.destination);
-    oscillator.addEventListener('ended', () => {
-      oscillator.disconnect();
-      gain.disconnect();
-    }, { once: true });
-    oscillator.start(noteStart);
-    oscillator.stop(noteEnd);
-    offset += note.duration + 0.012;
-  }
+  const prime = (enabled: boolean): void => {
+    if (!enabled) return;
+    const target = getContext();
+    if (target !== null) resume(target);
+  };
 
-  closeTimer = window.setTimeout(() => {
-    if (audioContext !== context) return;
-    audioContext = null;
-    closeTimer = undefined;
-    void context.close().catch(() => undefined);
-  }, Math.ceil((offset + 0.08) * 1_000));
+  const play = (kind: UiSoundKind, enabled: boolean): void => {
+    if (!enabled) return;
+    const target = getContext();
+    if (target === null) return;
+
+    if (closeTimer !== undefined) globalThis.clearTimeout(closeTimer);
+    resume(target);
+
+    const startAt = target.currentTime + 0.005;
+    let offset = 0;
+    for (const note of getSoundPattern(kind)) {
+      const oscillator = target.createOscillator();
+      const gain = target.createGain();
+      const noteStart = startAt + offset;
+      const noteEnd = noteStart + note.duration;
+
+      oscillator.type = 'sine';
+      oscillator.frequency.setValueAtTime(note.frequency, noteStart);
+      gain.gain.setValueAtTime(0.0001, noteStart);
+      gain.gain.exponentialRampToValueAtTime(0.045, noteStart + Math.min(0.006, note.duration / 3));
+      gain.gain.exponentialRampToValueAtTime(0.0001, noteEnd);
+      oscillator.connect(gain);
+      gain.connect(target.destination);
+      oscillator.addEventListener('ended', () => {
+        oscillator.disconnect();
+        gain.disconnect();
+      }, { once: true });
+      oscillator.start(noteStart);
+      oscillator.stop(noteEnd);
+      offset += note.duration + 0.012;
+    }
+
+    closeTimer = globalThis.setTimeout(() => {
+      if (context !== target) return;
+      context = null;
+      closeTimer = undefined;
+      void target.close().catch(() => undefined);
+    }, Math.ceil((offset + 0.08) * 1_000));
+  };
+
+  return { play, prime };
 };
+
+const uiSoundController = createUiSoundController(createBrowserAudioContext);
+
+export const primeUiSound = (enabled: boolean): void => uiSoundController.prime(enabled);
+export const playUiSound = (kind: UiSoundKind, enabled: boolean): void => uiSoundController.play(kind, enabled);

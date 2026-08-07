@@ -85,6 +85,8 @@ test('keeps one support panel mounted and returns focus after close or Escape', 
 
   await page.getByRole('button', { name: 'Sessions' }).click();
   await expect(page.getByTestId('sessions-panel')).toBeVisible();
+  await expect(page.getByTestId('sessions-panel')).toHaveAttribute('aria-modal', 'false');
+  await expect(page.getByRole('region', { name: 'Primary terminal workspace' })).not.toHaveAttribute('inert', '');
   await expect(page.getByRole('heading', { name: 'Sessions' })).toBeVisible();
 
   await page.getByRole('button', { name: 'Missions' }).click();
@@ -176,15 +178,30 @@ test('keeps the narrow panel within the viewport with an unobstructed close cont
   await login(page);
   await page.getByRole('button', { name: 'Settings' }).click();
 
-  const panelClose = await page.getByRole('button', { name: 'Close settings panel' }).boundingBox();
+  const panel = page.getByTestId('settings-panel');
+  const panelClose = page.getByRole('button', { name: 'Close settings panel' });
+  const resetButton = page.getByRole('button', { name: 'Reset simulation' });
+  await expect(panel).toHaveAttribute('aria-modal', 'true');
+  await expect(page.locator('.terminal-workspace')).toHaveAttribute('inert', '');
+  await expect(panelClose).toBeFocused();
+  await panelClose.press('Shift+Tab');
+  await expect(resetButton).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(panelClose).toBeFocused();
+
+  const panelCloseBox = await panelClose.boundingBox();
   const appClose = await page.getByRole('button', { name: '关闭应用' }).boundingBox();
-  expect(panelClose).not.toBeNull();
+  expect(panelCloseBox).not.toBeNull();
   expect(appClose).not.toBeNull();
-  const overlap = panelClose !== null && appClose !== null
-    && panelClose.x < appClose.x + appClose.width
-    && panelClose.x + panelClose.width > appClose.x
-    && panelClose.y < appClose.y + appClose.height
-    && panelClose.y + panelClose.height > appClose.y;
+  const overlap = panelCloseBox !== null && appClose !== null
+    && panelCloseBox.x < appClose.x + appClose.width
+    && panelCloseBox.x + panelCloseBox.width > appClose.x
+    && panelCloseBox.y < appClose.y + appClose.height
+    && panelCloseBox.y + panelCloseBox.height > appClose.y;
   expect(overlap).toBe(false);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Settings' })).toBeFocused();
 });

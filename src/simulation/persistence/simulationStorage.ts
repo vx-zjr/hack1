@@ -34,7 +34,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 const isStringArray = (value: unknown): value is string[] => Array.isArray(value) && value.every((entry) => typeof entry === 'string');
 const isFiniteNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
-const isPositiveInteger = (value: unknown): value is number => isFiniteNumber(value) && Number.isInteger(value) && value > 0;
+const isPositiveInteger = (value: unknown): value is number => isFiniteNumber(value) && Number.isSafeInteger(value) && value > 0;
 
 const isVirtualEntry = (value: unknown): value is VirtualEntry => isRecord(value)
   && typeof value.path === 'string'

@@ -113,6 +113,23 @@ describe('simulation store', () => {
     expect(warningCount(store)).toBe(1);
   });
 
+  it('quarantines storage after an initial backup failure so later commands cannot overwrite corrupt data', () => {
+    const storage = new MemoryStorage();
+    storage.setItem(STORE_NAME, '{corrupt');
+    const setItem = storage.setItem.bind(storage);
+    storage.setItem = (key, value) => {
+      if (key.startsWith(`${STORE_NAME}-backup-`)) throw new Error('backup blocked');
+      setItem(key, value);
+    };
+    const store = createSimulationStore(storage);
+
+    store.getState().submitCommand('scan');
+
+    expect(storage.getItem(STORE_NAME)).toBe('{corrupt');
+    expect(store.getState().world.hosts.node14.discovered).toBe(true);
+    expect(warningCount(store)).toBe(1);
+  });
+
   it('replaces corrupt primary data after a successful runtime backup', () => {
     const storage = new MemoryStorage();
     const store = createSimulationStore(storage);
@@ -184,5 +201,53 @@ describe('simulation store', () => {
 
     expect(store.getState().world.seed).toBe(91);
     expect(store.getState().world.settings.sound).toBe(false);
+  });
+
+  it('keeps the active world when memory-only storage is restored', () => {
+    const store = createSimulationStore(null);
+    store.getState().submitCommand('scan');
+    const previousSequence = store.getState().world.nextLineSequence;
+
+    store.getState().restoreWorld();
+
+    expect(store.getState().world.hosts.node14.discovered).toBe(true);
+    expect(warningCount(store)).toBe(1);
+    expect(store.getState().world.nextLineSequence).toBe(previousSequence + 1);
+  });
+
+  it('keeps the active world when runtime corrupt data cannot be backed up', () => {
+    const storage = new MemoryStorage();
+    const store = createSimulationStore(storage);
+    store.getState().submitCommand('scan');
+    storage.setItem(STORE_NAME, '{corrupt');
+    const setItem = storage.setItem.bind(storage);
+    storage.setItem = (key, value) => {
+      if (key.startsWith(`${STORE_NAME}-backup-`)) throw new Error('backup blocked');
+      setItem(key, value);
+    };
+
+    store.getState().restoreWorld();
+
+    expect(store.getState().world.hosts.node14.discovered).toBe(true);
+    expect(storage.getItem(STORE_NAME)).toBe('{corrupt');
+    expect(warningCount(store)).toBe(1);
+  });
+
+  it('keeps the active world when runtime corrupt data cannot replace primary after backup', () => {
+    const storage = new MemoryStorage();
+    const store = createSimulationStore(storage);
+    store.getState().submitCommand('scan');
+    storage.setItem(STORE_NAME, '{corrupt');
+    const setItem = storage.setItem.bind(storage);
+    storage.setItem = (key, value) => {
+      if (key === STORE_NAME) throw new Error('primary blocked');
+      setItem(key, value);
+    };
+
+    store.getState().restoreWorld();
+
+    expect(store.getState().world.hosts.node14.discovered).toBe(true);
+    expect(storage.getItem(STORE_NAME)).toBe('{corrupt');
+    expect(warningCount(store)).toBe(1);
   });
 });

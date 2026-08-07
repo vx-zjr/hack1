@@ -112,4 +112,26 @@ describe('simulation storage', () => {
     expect(result.world).toEqual(createInitialWorld(1337));
     expect(result.backupRaw).toBe(raw);
   });
+
+  it('rejects an unsafe next transcript sequence', () => {
+    const malformed = createInitialWorld();
+    malformed.nextLineSequence = Number.MAX_SAFE_INTEGER + 1;
+    const raw = JSON.stringify(malformed);
+
+    const result = hydrateSimulation(raw);
+
+    expect(result.world).toEqual(createInitialWorld(1337));
+    expect(result.backupRaw).toBe(raw);
+  });
+
+  it('rejects an unsafe next session sequence', () => {
+    const malformed = createInitialWorld();
+    malformed.nextSessionSequence = Number.MAX_SAFE_INTEGER + 1;
+    const raw = JSON.stringify(malformed);
+
+    const result = hydrateSimulation(raw);
+
+    expect(result.world).toEqual(createInitialWorld(1337));
+    expect(result.backupRaw).toBe(raw);
+  });
 });

@@ -50,6 +50,9 @@ export const createSimulationStore = (
   type ReadResult =
     | { kind: 'world'; world: SimulationWorld; backupRaw: string | null; warning: string | null }
     | { kind: 'read-error'; warning: string };
+  type PersistResult = 'written' | 'unavailable' | 'error';
+
+  let writesDisabled = storage === null;
 
   const readWorld = (): ReadResult => {
     try {
@@ -60,7 +63,7 @@ export const createSimulationStore = (
   };
 
   const storeBackup = (backupRaw: string): boolean => {
-    if (storage === null) return false;
+    if (storage === null || writesDisabled) return false;
     try {
       const baseKey = `${STORE_NAME}-backup-${Date.now()}`;
       let backupKey = baseKey;
@@ -72,37 +75,53 @@ export const createSimulationStore = (
       storage.setItem(backupKey, backupRaw);
       return true;
     } catch {
+      writesDisabled = true;
       return false;
     }
   };
 
-  const flush = (world: SimulationWorld): SimulationWorld => {
-    if (storage === null) return world;
+  const persist = (world: SimulationWorld): PersistResult => {
+    if (storage === null || writesDisabled) return 'unavailable';
     try {
       storage.setItem(STORE_NAME, serializeSimulation(world));
-      return world;
+      return 'written';
     } catch {
-      return warningWorld(world, 'Simulation storage could not be written; progress remains in memory.');
+      writesDisabled = true;
+      return 'error';
     }
   };
 
-  const hydrateForUse = (result: ReadResult): SimulationWorld => {
-    if (result.kind === 'read-error') return warningWorld(createInitialWorld(1337), result.warning);
+  const flush = (world: SimulationWorld): SimulationWorld => persist(world) === 'error'
+    ? warningWorld(world, 'Simulation storage could not be written; progress remains in memory.')
+    : world;
+
+  const initialWorld = (): SimulationWorld => {
+    if (storageWarning !== null) {
+      writesDisabled = true;
+      return warningWorld(createInitialWorld(1337), storageWarning);
+    }
+
+    const result = readWorld();
+    if (result.kind === 'read-error') {
+      writesDisabled = true;
+      return warningWorld(createInitialWorld(1337), result.warning);
+    }
     if (result.backupRaw === null) return result.warning === null
       ? result.world
       : warningWorld(result.world, result.warning);
     if (!storeBackup(result.backupRaw)) {
       return warningWorld(result.world, 'Simulation storage could not save a backup; using memory only.');
     }
-    return flush(warningWorld(result.world, result.warning ?? 'Saved simulation data was reset.'));
+    const replacement = warningWorld(result.world, result.warning ?? 'Saved simulation data was reset.');
+    return persist(replacement) === 'written'
+      ? replacement
+      : warningWorld(result.world, 'Simulation storage could not replace invalid data; using memory only.');
   };
 
-  const initialWorld = storageWarning === null
-    ? hydrateForUse(readWorld())
-    : warningWorld(createInitialWorld(1337), storageWarning);
+  const startingWorld = initialWorld();
 
   return createStore<SimulationStoreState>((set, get) => ({
-    world: initialWorld,
+    world: startingWorld,
     activePanel: null,
     submitCommand: (input) => {
       const execution = executeCommand(input, get().world, commandRegistry);
@@ -124,12 +143,30 @@ export const createSimulationStore = (
       return true;
     },
     restoreWorld: () => {
+      if (writesDisabled) {
+        set({ world: warningWorld(get().world, 'Simulation storage is unavailable; keeping current progress in memory.') });
+        return;
+      }
       const restored = readWorld();
       if (restored.kind === 'read-error') {
+        writesDisabled = true;
         set({ world: warningWorld(get().world, restored.warning) });
         return;
       }
-      set({ world: hydrateForUse(restored) });
+      if (restored.backupRaw === null) {
+        set({ world: restored.warning === null ? restored.world : warningWorld(restored.world, restored.warning) });
+        return;
+      }
+      if (!storeBackup(restored.backupRaw)) {
+        set({ world: warningWorld(get().world, 'Simulation storage could not save a backup; keeping current progress in memory.') });
+        return;
+      }
+      const replacement = warningWorld(restored.world, restored.warning ?? 'Saved simulation data was reset.');
+      if (persist(replacement) !== 'written') {
+        set({ world: warningWorld(get().world, 'Simulation storage could not replace invalid data; keeping current progress in memory.') });
+        return;
+      }
+      set({ world: replacement });
     },
   }));
 };

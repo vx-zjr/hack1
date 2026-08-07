@@ -87,6 +87,7 @@ export const CommandPrompt = forwardRef<CommandPromptController, CommandPromptPr
     setHistoryIndex(null);
     draftRef.current = nextValue;
     onChange(nextValue);
+    input.focus({ preventScroll: true });
     window.requestAnimationFrame(() => {
       inputRef.current?.focus({ preventScroll: true });
       inputRef.current?.setSelectionRange(nextCaret, nextCaret);
@@ -97,14 +98,25 @@ export const CommandPrompt = forwardRef<CommandPromptController, CommandPromptPr
     setHistoryIndex(null);
     draftRef.current = '';
     onChange('');
+    inputRef.current?.focus({ preventScroll: true });
     window.requestAnimationFrame(() => inputRef.current?.focus({ preventScroll: true }));
   };
 
   useImperativeHandle(controllerRef, () => ({
     focus: () => inputRef.current?.focus({ preventScroll: true }),
-    complete: completeCommand,
-    historyUp: () => selectHistory(-1),
-    historyDown: () => selectHistory(1),
+    complete: () => {
+      const completed = completeCommand();
+      inputRef.current?.focus({ preventScroll: true });
+      return completed;
+    },
+    historyUp: () => {
+      selectHistory(-1);
+      inputRef.current?.focus({ preventScroll: true });
+    },
+    historyDown: () => {
+      selectHistory(1);
+      inputRef.current?.focus({ preventScroll: true });
+    },
     insertText,
     escape: escapePrompt,
   }));

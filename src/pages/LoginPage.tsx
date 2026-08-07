@@ -5,6 +5,16 @@ import { useSimulationStore } from '../store/useSimulationStore';
 
 const ModelScene = lazy(() => import('../three/ModelScene').then((module) => ({ default: module.ModelScene })));
 
+function supportsWebGlContext() {
+  if (typeof document === 'undefined') return false;
+  try {
+    const canvas = document.createElement('canvas');
+    return canvas.getContext('webgl2') !== null || canvas.getContext('webgl') !== null;
+  } catch {
+    return false;
+  }
+}
+
 function StaticParticleFallback() {
   return (
     <div className="model-scene-fallback" data-testid="particle-static-fallback" role="img" aria-label="SEK static particle silhouette">
@@ -30,6 +40,7 @@ export default function LoginPage() {
   const authenticate = useAppStore((state) => state.authenticate);
   const authError = useAppStore((state) => state.authError);
   const reducedMotion = useSimulationStore().world.settings.reducedMotion;
+  const [webGlSupported] = useState(supportsWebGlContext);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -111,11 +122,13 @@ export default function LoginPage() {
       </section>
 
       <section className="login-visual" aria-label="SEK 粒子实体">
-        <ParticleErrorBoundary>
-          <Suspense fallback={<StaticParticleFallback />}>
-            <ModelScene reducedMotion={reducedMotion} />
-          </Suspense>
-        </ParticleErrorBoundary>
+        {webGlSupported ? (
+          <ParticleErrorBoundary>
+            <Suspense fallback={<StaticParticleFallback />}>
+              <ModelScene reducedMotion={reducedMotion} />
+            </Suspense>
+          </ParticleErrorBoundary>
+        ) : <StaticParticleFallback />}
       </section>
 
       <footer className="login-footer">

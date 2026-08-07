@@ -55,13 +55,19 @@ test('provides prompt actions, completion, history, Ctrl one-shot behavior, and 
   await input.fill('mis');
   await keyRow.getByRole('button', { name: 'Tab', exact: true }).click();
   await expect(input).toHaveValue('missions ');
+  await expect(input).toBeFocused();
+  await expect(input).toBeInViewport();
 
   await input.fill('scan');
   await input.press('Enter');
   await keyRow.getByRole('button', { name: 'ArrowUp', exact: true }).click();
   await expect(input).toHaveValue('scan');
+  await expect(input).toBeFocused();
+  await expect(input).toBeInViewport();
   await keyRow.getByRole('button', { name: 'ArrowDown', exact: true }).click();
   await expect(input).toHaveValue('');
+  await expect(input).toBeFocused();
+  await expect(input).toBeInViewport();
 
   await input.fill('echo ');
   await keyRow.getByRole('button', { name: 'Ctrl', exact: true }).click();
@@ -69,14 +75,46 @@ test('provides prompt actions, completion, history, Ctrl one-shot behavior, and 
   await keyRow.getByRole('button', { name: '|', exact: true }).click();
   await expect(input).toHaveValue('echo |');
   await expect(keyRow.getByRole('button', { name: 'Ctrl', exact: true })).toHaveAttribute('aria-pressed', 'false');
+  await expect(input).toBeFocused();
   await keyRow.getByRole('button', { name: '~/', exact: true }).click();
   await expect(input).toHaveValue('echo |~/');
+  await expect(input).toBeFocused();
+  await keyRow.getByRole('button', { name: 'Esc', exact: true }).click();
+  await expect(input).toHaveValue('');
+  await expect(input).toBeFocused();
 
   await page.setViewportSize({ width: 390, height: 500 });
   await expect(input).toBeInViewport();
   const inputBox = await input.boundingBox();
   expect((inputBox?.y ?? 501) + (inputBox?.height ?? 0)).toBeLessThanOrEqual(500);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test('renders the local static fallback when a WebGL context is unavailable', async ({ page }) => {
+  const pageErrors: string[] = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+  await page.addInitScript(() => {
+    const originalGetContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function getContext(contextId, ...args) {
+      if (!this.isConnected && (contextId === 'webgl2' || contextId === 'webgl')) return null;
+      return Reflect.apply(originalGetContext, this, [contextId, ...args]);
+    } as typeof HTMLCanvasElement.prototype.getContext;
+  });
+
+  await reachLogin(page);
+  await page.waitForTimeout(500);
+  const fallback = page.getByTestId('particle-static-fallback');
+  await expect(fallback).toBeVisible();
+  await expect(fallback).toContainText('ENTITY // STATIC FALLBACK');
+  await expect(page.getByTestId('model-scene')).toHaveCount(0);
+  const fallbackBox = await fallback.boundingBox();
+  expect(fallbackBox).not.toBeNull();
+  expect(fallbackBox?.x).toBeGreaterThanOrEqual(0);
+  expect((fallbackBox?.x ?? 0) + (fallbackBox?.width ?? 0)).toBeLessThanOrEqual(mobileViewport.width);
+  expect(fallbackBox?.y).toBeGreaterThanOrEqual(0);
+  expect((fallbackBox?.y ?? 0) + (fallbackBox?.height ?? 0)).toBeLessThanOrEqual(mobileViewport.height);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(mobileViewport.width);
+  expect(pageErrors).toEqual([]);
 });
 
 test('opens the shared support panels as accessible mobile sheets', async ({ page }) => {

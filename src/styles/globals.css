@@ -2040,6 +2040,18 @@ button {
 }
 
 @media (max-width: 767px) {
+  .login-visual .model-scene-fallback {
+    position: fixed;
+    inset: 18% max(16px, env(safe-area-inset-right)) 16% 42%;
+    font-size: clamp(72px, 24vw, 128px);
+    text-align: center;
+  }
+
+  .login-visual .model-scene-fallback small {
+    font-size: 8px;
+    line-height: 1.5;
+  }
+
   .command-deck {
     width: 100vw;
     height: var(--mobile-viewport-height, 100dvh);

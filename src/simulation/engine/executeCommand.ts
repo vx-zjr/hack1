@@ -1,4 +1,5 @@
 import type { CommandExecution, CommandResult, SimulationWorld } from '../types';
+import { evaluateMissions } from '../missions/evaluateMissions';
 import type { CommandRegistry } from './commandRegistry';
 import { appendBoundedOutput } from './output';
 import { tokenize } from './tokenize';
@@ -46,9 +47,11 @@ export const executeCommand = (
   const workingWorld = structuredClone(world);
   try {
     const result = handler.execute(args, { world: workingWorld, now });
+    const evaluation = evaluateMissions(originalSnapshot, result.world, handler.name);
+    const lines = [...result.lines, ...evaluation.lines];
     return {
-      world: appendBoundedOutput(result.world, submittedInput, result.lines, now),
-      lines: result.lines,
+      world: appendBoundedOutput(evaluation.world, submittedInput, lines, now),
+      lines,
       commandName: handler.name,
     };
   } catch {

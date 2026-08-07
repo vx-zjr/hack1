@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { CloseControl } from '../components/CloseControl';
 import BootPage from '../pages/BootPage';
+import CommandDeckPage from '../pages/CommandDeckPage';
 import HandshakePage from '../pages/HandshakePage';
 import LoginPage from '../pages/LoginPage';
 import { useAppStore, type AppPhase } from '../store/useAppStore';
@@ -22,16 +23,7 @@ function renderPhase(phase: AppPhase) {
     case 'handshake':
       return <HandshakePage />;
     case 'deck':
-      return (
-        <main className="deck-placeholder" data-testid="command-deck">
-          <div className="entry-kicker">LOCAL SIMULATION // COMMAND DECK</div>
-          <h1>SEK//OS</h1>
-          <section className="terminal-border" aria-label="Command Deck terminal placeholder">
-            <p>[SESSION RESTORED] LOCAL SHELL READY</p>
-            <p><strong>operator@sek-local</strong>:~$ <span className="entry-cursor" aria-hidden="true" /></p>
-          </section>
-        </main>
-      );
+      return <CommandDeckPage />;
   }
 }
 

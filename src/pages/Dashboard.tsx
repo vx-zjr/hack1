@@ -627,13 +627,8 @@ function ComplexLoading({ module, onComplete }: { module: ModuleItem; onComplete
 function FolderSelectPanel({ module, onSelected }: { module: ModuleItem; onSelected: (folder: string) => void }) {
   const [notice, setNotice] = useState('');
 
-  const selectFolder = async () => {
-    const folder = await window.hackos?.selectFolder?.();
-    if (folder) {
-      onSelected(folder);
-      return;
-    }
-    setNotice('未选择本地文件夹');
+  const selectFolder = () => {
+    setNotice('本地目录选择在当前模拟中不可用');
   };
 
   return (

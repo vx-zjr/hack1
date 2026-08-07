@@ -1,12 +1,14 @@
 import { Clock3, ShieldCheck } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
+import { MobileNavigation } from '../components/navigation/MobileNavigation';
 import { NavigationRail } from '../components/navigation/NavigationRail';
 import { MissionsPanel } from '../components/panels/MissionsPanel';
 import { SessionsPanel } from '../components/panels/SessionsPanel';
 import { SettingsPanel } from '../components/panels/SettingsPanel';
 import { TelemetryPanel } from '../components/panels/TelemetryPanel';
-import { CommandPrompt } from '../components/terminal/CommandPrompt';
+import { CommandPrompt, type CommandPromptController } from '../components/terminal/CommandPrompt';
+import { MobileKeyRow } from '../components/terminal/MobileKeyRow';
 import { TerminalPane } from '../components/terminal/TerminalPane';
 import { getResultSoundKind, getTranscriptDelta, playUiSound, primeUiSound } from '../lib/sound';
 import type { SimulationSettings } from '../simulation/types';
@@ -28,7 +30,9 @@ export default function CommandDeckPage() {
   const { world, activePanel, submitCommand, selectSession, setPanel, setSetting, resetWorld } = useSimulationStore();
   const [command, setCommand] = useState('');
   const [modalPanels, setModalPanels] = useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 900px)').matches);
+  const deckRef = useRef<HTMLElement>(null);
   const panelTriggerRef = useRef<HTMLElement | null>(null);
+  const promptRef = useRef<CommandPromptController>(null);
   const worldRef = useRef(world);
   worldRef.current = world;
   const session = world.sessions[world.activeSessionId];
@@ -56,6 +60,24 @@ export default function CommandDeckPage() {
     setModalPanels(query.matches);
     query.addEventListener('change', updatePanelMode);
     return () => query.removeEventListener('change', updatePanelMode);
+  }, []);
+
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    if (viewport === null) return;
+    let frame = 0;
+    const updateViewportHeight = () => {
+      window.cancelAnimationFrame(frame);
+      frame = window.requestAnimationFrame(() => {
+        deckRef.current?.style.setProperty('--mobile-viewport-height', `${viewport.height}px`);
+      });
+    };
+    updateViewportHeight();
+    viewport.addEventListener('resize', updateViewportHeight);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      viewport.removeEventListener('resize', updateViewportHeight);
+    };
   }, []);
 
   useEffect(() => {
@@ -150,7 +172,7 @@ export default function CommandDeckPage() {
   ) : null;
 
   return (
-    <main className={`command-deck${world.settings.reducedMotion ? ' is-reduced-motion' : ''}`} data-testid="command-deck">
+    <main ref={deckRef} className={`command-deck${world.settings.reducedMotion ? ' is-reduced-motion' : ''}`} data-testid="command-deck">
       <header className="deck-status-strip">
         <div className="deck-status-strip__brand">SEK<span>://</span>OS</div>
         <div className="deck-status-strip__local"><ShieldCheck size={13} /> LOCAL SIMULATION</div>
@@ -176,6 +198,7 @@ export default function CommandDeckPage() {
           <div className="command-prompt-shell">
             <span className="command-prompt-label">{promptLabel}</span>
             <CommandPrompt
+              ref={promptRef}
               value={command}
               onChange={setCommand}
               onSubmit={handleSubmit}
@@ -184,6 +207,8 @@ export default function CommandDeckPage() {
             />
             <span className="command-prompt-caret" aria-hidden="true" />
           </div>
+
+          <MobileKeyRow prompt={promptRef} />
 
           <footer className="terminal-workspace__footer">
             <span><kbd>↑</kbd><kbd>↓</kbd> HISTORY</span>
@@ -200,7 +225,10 @@ export default function CommandDeckPage() {
 
         {modalPanels ? null : supportPanel}
       </div>
-      {modalPanels && supportPanel !== null ? createPortal(supportPanel, document.body) : null}
+      <MobileNavigation activePanel={activePanel} onSelect={selectNavigation} />
+      {modalPanels && supportPanel !== null
+        ? createPortal(<div className="mobile-panel-sheet" data-testid="mobile-panel-sheet">{supportPanel}</div>, document.body)
+        : null}
     </main>
   );
 }

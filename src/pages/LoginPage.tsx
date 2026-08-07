@@ -1,12 +1,35 @@
 import { Eye, EyeOff, LockKeyhole, Power, Terminal } from 'lucide-react';
-import { lazy, Suspense, type FormEvent, useState } from 'react';
+import { Component, lazy, Suspense, type FormEvent, type ReactNode, useState } from 'react';
 import { useAppStore } from '../store/useAppStore';
+import { useSimulationStore } from '../store/useSimulationStore';
 
 const ModelScene = lazy(() => import('../three/ModelScene').then((module) => ({ default: module.ModelScene })));
+
+function StaticParticleFallback() {
+  return (
+    <div className="model-scene-fallback" data-testid="particle-static-fallback" role="img" aria-label="SEK static particle silhouette">
+      <span>SEK</span>
+      <small>ENTITY // STATIC FALLBACK</small>
+    </div>
+  );
+}
+
+class ParticleErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  render() {
+    return this.state.failed ? <StaticParticleFallback /> : this.props.children;
+  }
+}
 
 export default function LoginPage() {
   const authenticate = useAppStore((state) => state.authenticate);
   const authError = useAppStore((state) => state.authError);
+  const reducedMotion = useSimulationStore().world.settings.reducedMotion;
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -88,9 +111,11 @@ export default function LoginPage() {
       </section>
 
       <section className="login-visual" aria-label="SEK 粒子实体">
-        <Suspense fallback={<div className="model-scene-fallback" role="img" aria-label="SEK 静态粒子剪影"><span>SEK</span></div>}>
-          <ModelScene />
-        </Suspense>
+        <ParticleErrorBoundary>
+          <Suspense fallback={<StaticParticleFallback />}>
+            <ModelScene reducedMotion={reducedMotion} />
+          </Suspense>
+        </ParticleErrorBoundary>
       </section>
 
       <footer className="login-footer">

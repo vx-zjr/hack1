@@ -1,4 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import {
+  forwardRef,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from 'react';
 import { commandRegistry } from '../../simulation/commands';
 
 export type CommandPromptProps = {
@@ -9,7 +17,19 @@ export type CommandPromptProps = {
   disabled: boolean;
 };
 
-export function CommandPrompt({ value, onChange, onSubmit, history, disabled }: CommandPromptProps) {
+export type CommandPromptController = {
+  focus: () => void;
+  complete: () => boolean;
+  historyUp: () => void;
+  historyDown: () => void;
+  insertText: (text: string) => void;
+  escape: () => void;
+};
+
+export const CommandPrompt = forwardRef<CommandPromptController, CommandPromptProps>(function CommandPrompt(
+  { value, onChange, onSubmit, history, disabled },
+  controllerRef,
+) {
   const inputRef = useRef<HTMLInputElement>(null);
   const draftRef = useRef('');
   const [historyIndex, setHistoryIndex] = useState<number | null>(null);
@@ -56,6 +76,38 @@ export function CommandPrompt({ value, onChange, onSubmit, history, disabled }: 
     }
     return false;
   };
+
+  const insertText = (text: string) => {
+    const input = inputRef.current;
+    if (input === null || disabled) return;
+    const selectionStart = input.selectionStart ?? value.length;
+    const selectionEnd = input.selectionEnd ?? selectionStart;
+    const nextValue = `${value.slice(0, selectionStart)}${text}${value.slice(selectionEnd)}`;
+    const nextCaret = selectionStart + text.length;
+    setHistoryIndex(null);
+    draftRef.current = nextValue;
+    onChange(nextValue);
+    window.requestAnimationFrame(() => {
+      inputRef.current?.focus({ preventScroll: true });
+      inputRef.current?.setSelectionRange(nextCaret, nextCaret);
+    });
+  };
+
+  const escapePrompt = () => {
+    setHistoryIndex(null);
+    draftRef.current = '';
+    onChange('');
+    window.requestAnimationFrame(() => inputRef.current?.focus({ preventScroll: true }));
+  };
+
+  useImperativeHandle(controllerRef, () => ({
+    focus: () => inputRef.current?.focus({ preventScroll: true }),
+    complete: completeCommand,
+    historyUp: () => selectHistory(-1),
+    historyDown: () => selectHistory(1),
+    insertText,
+    escape: escapePrompt,
+  }));
 
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.nativeEvent.isComposing) return;
@@ -108,4 +160,4 @@ export function CommandPrompt({ value, onChange, onSubmit, history, disabled }: 
       onKeyDown={handleKeyDown}
     />
   );
-}
+});

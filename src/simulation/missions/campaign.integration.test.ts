@@ -7,6 +7,25 @@ import { createInitialWorld } from '../world/createInitialWorld';
 const execute = (input: string, world: SimulationWorld) => executeCommand(input, world, commandRegistry, 1);
 
 describe('complete mission campaign', () => {
+  it('supports the approved show logs compatibility syntax through the real logs handler', () => {
+    const world = createInitialWorld();
+
+    const direct = execute('logs', world);
+    const compatible = execute('show logs', world);
+
+    expect(compatible.lines).toEqual(direct.lines);
+    expect(compatible.lines.map((line) => line.text).join('\n')).not.toContain('command not found');
+    expect(compatible.commandName).toBe('show');
+  });
+
+  it('rejects every show argument form except exact logs', () => {
+    for (const input of ['show', 'show log', 'show logs extra']) {
+      const result = execute(input, createInitialWorld());
+
+      expect(result.lines).toEqual([{ text: 'usage: show logs', tone: 'danger' }]);
+    }
+  });
+
   it('completes the literal six-stage path through the real command registry', () => {
     const commands = [
       'use recon',
@@ -31,8 +50,30 @@ describe('complete mission campaign', () => {
       'find / -name objective.enc',
       'scp /srv/archive/objective.enc localhost:/exports/',
     ];
+    const requiredOutput = new Map([
+      ['ports 10.0.8.14', '22/tcp ssh'],
+      ['journalctl', 'sek-agent'],
+      ['find / -name objective.enc', '/srv/archive/objective.enc'],
+    ]);
 
-    const finalWorld = commands.reduce((world, input) => execute(input, world).world, createInitialWorld(1337));
+    let finalWorld = createInitialWorld(1337);
+    for (const input of commands) {
+      const enteredName = input.slice(0, input.indexOf(' ') < 0 ? input.length : input.indexOf(' '));
+      const handler = commandRegistry.resolve(enteredName);
+      expect(handler, `registry handler for: ${input}`).toBeDefined();
+      if (!handler) throw new Error(`registry handler missing for: ${input}`);
+
+      const execution = execute(input, finalWorld);
+      const output = execution.lines.map((line) => line.text).join('\n');
+      expect(execution.commandName, `canonical command for: ${input}`).toBe(handler.name);
+      expect(execution.lines.some((line) => line.tone === 'danger'), `danger output for: ${input}\n${output}`).toBe(false);
+      expect(output, `resolution failure for: ${input}`).not.toContain('command not found');
+      expect(output, `transaction failure for: ${input}`).not.toContain('internal simulation error');
+      expect(output, `usage failure for: ${input}`).not.toMatch(/^usage:/m);
+      const requiredFragment = requiredOutput.get(input);
+      if (requiredFragment) expect(output, `expected output for: ${input}`).toContain(requiredFragment);
+      finalWorld = execution.world;
+    }
 
     expect(Object.values(finalWorld.missions).every((mission) => mission.status === 'complete')).toBe(true);
     expect(finalWorld.evidence).toContain('objective-exported');
@@ -44,7 +85,7 @@ describe('complete mission campaign', () => {
       'cat', 'tail', 'grep', 'find', 'cp', 'mv', 'chmod',
       'scan', 'ping', 'ports', 'hosts', 'netstat', 'traceroute', 'route', 'whois', 'inspect',
       'ssh', 'select', 'sessions', 'disconnect', 'fingerprint', 'keys', 'tunnel', 'proxy', 'scp',
-      'journalctl', 'logs', 'dmesg', 'audit', 'hash', 'strings', 'events', 'trace', 'timeline', 'watch', 'diff',
+      'journalctl', 'logs', 'dmesg', 'audit', 'hash', 'strings', 'events', 'trace', 'timeline', 'watch', 'diff', 'show',
       'services', 'systemctl', 'sudo', 'su', 'exploit',
       'missions', 'use', 'objective', 'status', 'hint', 'inventory', 'save', 'sound', 'reduced-motion', 'theme', 'reset', 'confirm',
     ];

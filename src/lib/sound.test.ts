@@ -3,6 +3,7 @@ import {
   createUiSoundController,
   getResultSoundKind,
   getSoundPattern,
+  getTranscriptDelta,
   type UiSoundKind,
 } from './sound';
 
@@ -34,6 +35,23 @@ describe('result sound selection', () => {
     expect(getResultSoundKind(['normal', 'warning', 'success'])).toBe('warning');
     expect(getResultSoundKind(['info', 'success'])).toBe('success');
     expect(getResultSoundKind(['normal', 'info', 'muted'])).toBeNull();
+  });
+
+  it('uses overlap at the 2,000-row cap and excludes an overlapping stale warning', () => {
+    const before = Array.from({ length: 2_000 }, (_, index) => ({
+      id: `line-${index + 1}`,
+      tone: index === 1_998 ? 'warning' as const : 'normal' as const,
+    }));
+    const after = [
+      ...before.slice(2),
+      { id: 'line-2001', tone: 'info' as const },
+      { id: 'line-2002', tone: 'success' as const },
+    ];
+
+    const delta = getTranscriptDelta(before, after);
+
+    expect(delta.map((line) => line.id)).toEqual(['line-2001', 'line-2002']);
+    expect(getResultSoundKind(delta.map((line) => line.tone))).toBe('success');
   });
 });
 
@@ -92,5 +110,36 @@ describe('sound controller priming', () => {
 
     expect(factory).toHaveBeenCalledTimes(1);
     expect(context.createOscillator).toHaveBeenCalledTimes(2);
+  });
+
+  it('cancels an existing close timer when primed and reuses the context for playback', async () => {
+    vi.useFakeTimers();
+    const context = createFakeAudio();
+    const factory = vi.fn(() => context);
+    const controller = createUiSoundController(factory);
+
+    controller.play('key', true);
+    await vi.advanceTimersByTimeAsync(100);
+    controller.prime(true);
+    await vi.advanceTimersByTimeAsync(30);
+
+    expect(context.close).not.toHaveBeenCalled();
+
+    controller.play('success', true);
+
+    expect(factory).toHaveBeenCalledTimes(1);
+    await vi.runAllTimersAsync();
+    expect(context.close).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes a primed context when no playback follows', async () => {
+    vi.useFakeTimers();
+    const context = createFakeAudio();
+    const controller = createUiSoundController(() => context);
+
+    controller.prime(true);
+    await vi.runAllTimersAsync();
+
+    expect(context.close).toHaveBeenCalledTimes(1);
   });
 });

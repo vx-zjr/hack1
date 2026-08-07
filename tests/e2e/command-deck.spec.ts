@@ -181,8 +181,11 @@ test('keeps the narrow panel within the viewport with an unobstructed close cont
   const panel = page.getByTestId('settings-panel');
   const panelClose = page.getByRole('button', { name: 'Close settings panel' });
   const resetButton = page.getByRole('button', { name: 'Reset simulation' });
+  const appRoot = page.locator('#root');
   await expect(panel).toHaveAttribute('aria-modal', 'true');
-  await expect(page.locator('.terminal-workspace')).toHaveAttribute('inert', '');
+  await expect(appRoot).toHaveAttribute('inert', '');
+  await expect(appRoot).toHaveAttribute('aria-hidden', 'true');
+  await expect(page.getByRole('button', { name: '关闭应用' })).toHaveCount(0);
   await expect(panelClose).toBeFocused();
   await panelClose.press('Shift+Tab');
   await expect(resetButton).toBeFocused();
@@ -190,18 +193,21 @@ test('keeps the narrow panel within the viewport with an unobstructed close cont
   await expect(panelClose).toBeFocused();
 
   const panelCloseBox = await panelClose.boundingBox();
-  const appClose = await page.getByRole('button', { name: '关闭应用' }).boundingBox();
   expect(panelCloseBox).not.toBeNull();
-  expect(appClose).not.toBeNull();
-  const overlap = panelCloseBox !== null && appClose !== null
-    && panelCloseBox.x < appClose.x + appClose.width
-    && panelCloseBox.x + panelCloseBox.width > appClose.x
-    && panelCloseBox.y < appClose.y + appClose.height
-    && panelCloseBox.y + panelCloseBox.height > appClose.y;
-  expect(overlap).toBe(false);
+  expect(panelCloseBox?.x).toBeGreaterThanOrEqual(0);
+  expect((panelCloseBox?.x ?? 0) + (panelCloseBox?.width ?? 0)).toBeLessThanOrEqual(390);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 
   await page.keyboard.press('Escape');
   await expect(panel).toHaveCount(0);
+  await expect(appRoot).not.toHaveAttribute('inert', '');
+  await expect(appRoot).not.toHaveAttribute('aria-hidden');
   await expect(page.getByRole('button', { name: 'Settings' })).toBeFocused();
+
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(page.getByTestId('settings-panel')).toHaveAttribute('aria-modal', 'false');
+  await expect(appRoot).not.toHaveAttribute('inert', '');
+  await expect(appRoot).not.toHaveAttribute('aria-hidden');
+  await expect(page.getByRole('button', { name: '关闭应用' })).toBeVisible();
 });

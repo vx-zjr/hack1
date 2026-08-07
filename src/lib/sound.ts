@@ -53,6 +53,22 @@ export const getResultSoundKind = (tones: readonly OutputTone[]): 'success' | 'w
   return null;
 };
 
+export const getTranscriptDelta = <T extends { id: string }>(before: readonly T[], after: readonly T[]): readonly T[] => {
+  const maximumOverlap = Math.min(before.length, after.length);
+  for (let overlap = maximumOverlap; overlap > 0; overlap -= 1) {
+    const beforeStart = before.length - overlap;
+    let matches = true;
+    for (let index = 0; index < overlap; index += 1) {
+      if (before[beforeStart + index].id !== after[index].id) {
+        matches = false;
+        break;
+      }
+    }
+    if (matches) return after.slice(overlap);
+  }
+  return after;
+};
+
 const createBrowserAudioContext: UiAudioContextFactory = () => {
   if (typeof window === 'undefined') return null;
   const AudioContextConstructor = window.AudioContext
@@ -80,10 +96,22 @@ export const createUiSoundController = (factory: UiAudioContextFactory) => {
     if (target.state === 'suspended') void target.resume().catch(() => undefined);
   };
 
+  const scheduleClose = (target: UiAudioContext, delay: number) => {
+    if (closeTimer !== undefined) globalThis.clearTimeout(closeTimer);
+    closeTimer = globalThis.setTimeout(() => {
+      if (context !== target) return;
+      context = null;
+      closeTimer = undefined;
+      void target.close().catch(() => undefined);
+    }, delay);
+  };
+
   const prime = (enabled: boolean): void => {
     if (!enabled) return;
     const target = getContext();
-    if (target !== null) resume(target);
+    if (target === null) return;
+    resume(target);
+    scheduleClose(target, 500);
   };
 
   const play = (kind: UiSoundKind, enabled: boolean): void => {
@@ -91,7 +119,6 @@ export const createUiSoundController = (factory: UiAudioContextFactory) => {
     const target = getContext();
     if (target === null) return;
 
-    if (closeTimer !== undefined) globalThis.clearTimeout(closeTimer);
     resume(target);
 
     const startAt = target.currentTime + 0.005;
@@ -118,12 +145,7 @@ export const createUiSoundController = (factory: UiAudioContextFactory) => {
       offset += note.duration + 0.012;
     }
 
-    closeTimer = globalThis.setTimeout(() => {
-      if (context !== target) return;
-      context = null;
-      closeTimer = undefined;
-      void target.close().catch(() => undefined);
-    }, Math.ceil((offset + 0.08) * 1_000));
+    scheduleClose(target, Math.ceil((offset + 0.08) * 1_000));
   };
 
   return { play, prime };

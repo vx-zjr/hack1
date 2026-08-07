@@ -1,15 +1,32 @@
 import { Canvas, useFrame } from '@react-three/fiber';
 import { PerspectiveCamera } from '@react-three/drei';
-import { memo, useEffect, useMemo, useRef, type RefObject } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import * as THREE from 'three';
 
-const NODE_COUNT = 48000;
+const DESKTOP_NODE_COUNT = 28000;
+const COMPACT_NODE_COUNT = 14000;
+const REDUCED_MOTION_NODE_COUNT = 6000;
 const HOLD_SECONDS = 3.0;
 const TRANSITION_SECONDS = 5.4;
 const FORM_COUNT = 35;
-const PALETTE = ['#3AFF7C', '#FFDC5A', '#6EC8FF', '#FF697E'] as const;
-const ZERO_POSITIONS = new Float32Array(NODE_COUNT * 3);
+const PALETTE = ['#FF3B5C', '#FF697E', '#D92B4A', '#FF7089'] as const;
 const TAU = Math.PI * 2;
+
+type SceneProfile = {
+  compact: boolean;
+  reducedMotion: boolean;
+  nodeCount: number;
+};
+
+function readSceneProfile(): SceneProfile {
+  const compact = typeof window !== 'undefined' && window.innerWidth <= 900;
+  const reducedMotion = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  return {
+    compact,
+    reducedMotion,
+    nodeCount: reducedMotion ? REDUCED_MOTION_NODE_COUNT : compact ? COMPACT_NODE_COUNT : DESKTOP_NODE_COUNT,
+  };
+}
 
 type Point = [number, number, number];
 
@@ -26,6 +43,9 @@ type ModelStatus = {
   phase: 'hold' | 'scatter';
   name: string;
 };
+
+const formsByNodeCount = new Map<number, ModelForm[]>();
+const scattersByNodeCount = new Map<number, Float32Array[]>();
 
 const FORM_NAMES = [
   'FIREWALL POLYTOPE',
@@ -191,9 +211,9 @@ function glyphCells(text: string) {
   return { cells, width: offset, height: 5 };
 }
 
-function generateFormPositions(formIndex: number) {
+function generateFormPositions(formIndex: number, nodeCount: number) {
   const rand = mulberry32(0x5ec000 + formIndex * 977);
-  const out = new Float32Array(NODE_COUNT * 3);
+  const out = new Float32Array(nodeCount * 3);
   const edges = [
     [[-1, -1, -1], [1, -1, -1]],
     [[1, -1, -1], [1, 1, -1]],
@@ -213,7 +233,7 @@ function generateFormPositions(formIndex: number) {
   let ly = 0;
   let lz = 0;
 
-  for (let i = 0; i < NODE_COUNT; i += 1) {
+  for (let i = 0; i < nodeCount; i += 1) {
     const u = rand();
     const v = rand();
     const w = rand();
@@ -536,19 +556,19 @@ function generateFormPositions(formIndex: number) {
   return normalize(out);
 }
 
-function makeForms() {
+function makeForms(nodeCount: number) {
   return Array.from({ length: FORM_COUNT }, (_, index): ModelForm => ({
     index,
     name: FORM_NAMES[index],
     color: PALETTE[(index * 5 + 1) % PALETTE.length],
-    positions: generateFormPositions(index),
+    positions: generateFormPositions(index, nodeCount),
   }));
 }
 
-function makeScatter(seed: number) {
+function makeScatter(seed: number, nodeCount: number) {
   const rand = mulberry32(seed);
-  const out = new Float32Array(NODE_COUNT * 3);
-  for (let i = 0; i < NODE_COUNT; i += 1) {
+  const out = new Float32Array(nodeCount * 3);
+  for (let i = 0; i < nodeCount; i += 1) {
     const a = rand() * TAU;
     const b = Math.acos(rand() * 2 - 1);
     const shell = 1.85 + Math.pow(rand(), 0.38) * 1.5;
@@ -557,10 +577,26 @@ function makeScatter(seed: number) {
   return out;
 }
 
-function makePhases() {
+function getForms(nodeCount: number) {
+  const cached = formsByNodeCount.get(nodeCount);
+  if (cached) return cached;
+  const forms = makeForms(nodeCount);
+  formsByNodeCount.set(nodeCount, forms);
+  return forms;
+}
+
+function getScatters(nodeCount: number, forms: ModelForm[]) {
+  const cached = scattersByNodeCount.get(nodeCount);
+  if (cached) return cached;
+  const scatters = forms.map((_, index) => makeScatter(0x9000 + index * 137, nodeCount));
+  scattersByNodeCount.set(nodeCount, scatters);
+  return scatters;
+}
+
+function makePhases(nodeCount: number) {
   const rand = mulberry32(0x51a7);
-  const out = new Float32Array(NODE_COUNT);
-  for (let i = 0; i < NODE_COUNT; i += 1) out[i] = rand();
+  const out = new Float32Array(nodeCount);
+  for (let i = 0; i < nodeCount; i += 1) out[i] = rand();
   return out;
 }
 
@@ -572,10 +608,11 @@ type HudRefs = {
   fpsRef: RefObject<HTMLSpanElement | null>;
 };
 
-function EntityPoints({ hud }: { hud: HudRefs }) {
-  const forms = useMemo(makeForms, []);
-  const phases = useMemo(makePhases, []);
-  const scatters = useMemo(() => forms.map((_, index) => makeScatter(0x9000 + index * 137)), [forms]);
+function EntityPoints({ hud, nodeCount }: { hud: HudRefs; nodeCount: number }) {
+  const forms = useMemo(() => getForms(nodeCount), [nodeCount]);
+  const phases = useMemo(() => makePhases(nodeCount), [nodeCount]);
+  const zeroPositions = useMemo(() => new Float32Array(nodeCount * 3), [nodeCount]);
+  const scatters = useMemo(() => getScatters(nodeCount, forms), [forms, nodeCount]);
   const initialFrom = useMemo(() => forms[0].positions.slice(), [forms]);
   const initialTo = useMemo(() => forms[1].positions.slice(), [forms]);
   const initialScatter = useMemo(() => scatters[0].slice(), [scatters]);
@@ -700,7 +737,7 @@ function EntityPoints({ hud }: { hud: HudRefs }) {
     <group ref={groupRef} frustumCulled={false} scale={0.66}>
       <points frustumCulled={false}>
         <bufferGeometry ref={geometryRef}>
-          <bufferAttribute attach="attributes-position" args={[ZERO_POSITIONS, 3]} />
+          <bufferAttribute attach="attributes-position" args={[zeroPositions, 3]} />
           <bufferAttribute attach="attributes-fromPosition" args={[initialFrom, 3]} />
           <bufferAttribute attach="attributes-toPosition" args={[initialTo, 3]} />
           <bufferAttribute attach="attributes-scatterPosition" args={[initialScatter, 3]} />
@@ -726,6 +763,7 @@ export const ModelScene = memo(function ModelScene() {
   const nameRef = useRef<HTMLSpanElement>(null);
   const nextRef = useRef<HTMLSpanElement>(null);
   const fpsRef = useRef<HTMLSpanElement>(null);
+  const [sceneProfile, setSceneProfile] = useState(readSceneProfile);
   const hud = useMemo(
     () => ({
       formRef,
@@ -737,20 +775,42 @@ export const ModelScene = memo(function ModelScene() {
     [],
   );
 
+  useEffect(() => {
+    const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let frame = 0;
+    const updateProfile = () => {
+      window.cancelAnimationFrame(frame);
+      frame = window.requestAnimationFrame(() => {
+        const next = readSceneProfile();
+        setSceneProfile((current) => current.compact === next.compact && current.reducedMotion === next.reducedMotion ? current : next);
+      });
+    };
+
+    window.addEventListener('resize', updateProfile);
+    motionQuery.addEventListener('change', updateProfile);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener('resize', updateProfile);
+      motionQuery.removeEventListener('change', updateProfile);
+    };
+  }, []);
+
   return (
-    <div className="relative h-full w-full overflow-visible">
+    <div className="relative h-full w-full overflow-visible" data-testid="model-scene">
       <Canvas
         style={{ position: 'absolute', inset: '-10%', width: '120%', height: '120%' }}
         gl={{ antialias: false, alpha: true, powerPreference: 'high-performance' }}
-        dpr={[1, 1.25]}
+        dpr={sceneProfile.compact ? [1, 1] : [1, 1.25]}
+        frameloop={sceneProfile.reducedMotion ? 'demand' : 'always'}
+        fallback={<div className="model-scene-fallback" role="img" aria-label="SEK 静态粒子剪影"><span>SEK</span></div>}
         performance={{ min: 0.75 }}
       >
         <PerspectiveCamera makeDefault position={[0, 0, 6.45]} fov={42} />
         <ambientLight intensity={0.45} />
-        <EntityPoints hud={hud} />
+        <EntityPoints key={sceneProfile.nodeCount} hud={hud} nodeCount={sceneProfile.nodeCount} />
       </Canvas>
 
-      <div className="pointer-events-none absolute inset-0 z-10 mono text-[10px] uppercase tracking-[0.18em] text-[var(--fg-muted)]">
+      <div className="model-scene-hud pointer-events-none absolute inset-0 z-10 mono text-[10px] uppercase tracking-[0.18em] text-[var(--fg-muted)]">
         <div className="terminal-border absolute left-5 top-5 p-3 leading-5">
           ENTITY // ROUTE
           <br />
@@ -772,7 +832,7 @@ export const ModelScene = memo(function ModelScene() {
         <div className="terminal-border absolute bottom-5 left-5 p-3 leading-5">
           TELEMETRY //
           <br />
-          <b className="text-[var(--fg-primary)]">NODES</b> <span className="glow">{NODE_COUNT}</span>
+          <b className="text-[var(--fg-primary)]">NODES</b> <span className="danger">{sceneProfile.nodeCount}</span>
           <br />
           <b className="text-[var(--fg-primary)]">FLOW</b> <span className="cyan">SCATTER/GATHER</span>
         </div>

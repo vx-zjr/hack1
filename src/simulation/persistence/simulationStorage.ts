@@ -108,6 +108,12 @@ const isPendingChoice = (value: unknown): value is SimulationWorld['pendingChoic
     && isStringArray(value.options)
     && (value.username === undefined || typeof value.username === 'string'));
 
+const maximumOrdinal = (ids: string[], pattern: RegExp): number => ids.reduce((maximum, id) => {
+  const ordinal = pattern.exec(id)?.[1];
+  const parsed = ordinal === undefined ? NaN : Number(ordinal);
+  return Number.isSafeInteger(parsed) ? Math.max(maximum, parsed) : maximum;
+}, 0);
+
 const isSimulationWorld = (value: unknown): value is SimulationWorld => {
   if (!isRecord(value)
     || value.schemaVersion !== 1
@@ -132,8 +138,14 @@ const isSimulationWorld = (value: unknown): value is SimulationWorld => {
   }
 
   const sessions = value.sessions as Record<string, unknown>;
+  const transcript = value.transcript as TerminalLine[];
+  const sessionIds = Object.entries(sessions).flatMap(([key, session]) =>
+    isSession(session) ? [key, session.id] : [key],
+  );
   return value.sessionOrder.every((sessionId) => sessions[sessionId] !== undefined)
-    && sessions[value.activeSessionId] !== undefined;
+    && sessions[value.activeSessionId] !== undefined
+    && value.nextLineSequence > maximumOrdinal(transcript.map((line) => line.id), /^line-(\d+)$/)
+    && value.nextSessionSequence > maximumOrdinal(sessionIds, /^ssh-.*-(\d+)$/);
 };
 
 const withBounds = (world: SimulationWorld): SimulationWorld => ({

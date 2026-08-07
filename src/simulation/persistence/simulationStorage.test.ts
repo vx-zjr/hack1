@@ -55,6 +55,7 @@ describe('simulation storage', () => {
     world.transcript = Array.from({ length: 2_002 }, (_, index) => ({
       id: `line-${index}`, text: `output-${index}`, tone: 'normal' as const, timestamp: index,
     }));
+    world.nextLineSequence = 2_002;
 
     const result = hydrateSimulation(serializeSimulation(world));
 
@@ -83,5 +84,32 @@ describe('simulation storage', () => {
 
     expect(result.world).toEqual(createInitialWorld(1337));
     expect(result.backupRaw).toBe(JSON.stringify(malformed));
+  });
+
+  it('rejects a transcript sequence that would reuse an existing line ID', () => {
+    const malformed = createInitialWorld();
+    malformed.transcript = [{ id: 'line-8', text: 'saved', tone: 'normal', timestamp: 1 }];
+    malformed.nextLineSequence = 8;
+    const raw = JSON.stringify(malformed);
+
+    const result = hydrateSimulation(raw);
+
+    expect(result.world).toEqual(createInitialWorld(1337));
+    expect(result.backupRaw).toBe(raw);
+  });
+
+  it('rejects a session sequence that would reuse an existing SSH session ID', () => {
+    const malformed = createInitialWorld();
+    malformed.sessions['ssh-node14-4'] = {
+      id: 'ssh-node14-4', hostId: 'node14', username: 'ops-alpha', cwd: '/', privilege: 'user', connectedAt: 1,
+    };
+    malformed.sessionOrder.push('ssh-node14-4');
+    malformed.nextSessionSequence = 4;
+    const raw = JSON.stringify(malformed);
+
+    const result = hydrateSimulation(raw);
+
+    expect(result.world).toEqual(createInitialWorld(1337));
+    expect(result.backupRaw).toBe(raw);
   });
 });

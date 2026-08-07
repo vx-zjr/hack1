@@ -18,7 +18,7 @@ const serviceCatalog: Record<string, ServiceDefinition[]> = {
   archive90: [{ port: 22, name: 'ssh', version: 'OpenSSH 9.3' }],
 };
 
-export const simulatedAddress = (host: SimHost): string => host.id === 'archive90' ? '10.0.16.90' : host.ip;
+export const simulatedAddress = (host: SimHost): string => host.ip;
 
 const inSubnet = (host: SimHost, subnet: string): boolean => host.subnet === subnet;
 

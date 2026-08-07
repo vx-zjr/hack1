@@ -76,7 +76,7 @@ export const createInitialWorld = (seed = 1337): SimulationWorld => ({
     node72: host('node72', '10.0.8.72', 'linux', false),
     camera83: host('camera83', '10.0.8.83', 'camera', false),
     archive90: {
-      ...host('archive90', '10.0.8.90', 'nas', false, {
+      ...host('archive90', '10.0.16.90', 'nas', false, {
         '/srv/archive/objective.enc': file('/srv/archive/objective.enc', 'encrypted objective\n'),
         '/exports': directory('/exports'),
       }),

@@ -153,4 +153,18 @@ describe('simulated network and SSH commands', () => {
       expect(text(scanned)).toContain('archive90');
     }
   });
+
+  it('exposes archive90 only at its literal pivot address after routing', () => {
+    const routed = run('tunnel 10.0.16.0/24', createInitialWorld()).world;
+
+    const staleAddress = run('scan 10.0.8.90', routed);
+    expect(staleAddress.world.hosts.archive90.discovered).toBe(false);
+    expect(text(staleAddress)).toContain('no simulated hosts in route');
+
+    const pivotAddress = run('scan 10.0.16.90', routed);
+    expect(pivotAddress.world.hosts.archive90).toMatchObject({
+      ip: '10.0.16.90', subnet: '10.0.16.0/24', discovered: true,
+    });
+    expect(text(run('ssh root@10.0.8.90', pivotAddress.world))).toContain('host unreachable');
+  });
 });

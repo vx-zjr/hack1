@@ -1,7 +1,7 @@
 {
   "name": "sek-internal-edition",
   "version": "1.0.0",
-  "description": "Pure frontend SEK internal UI demo built with Electron, Vite, React, Three.js, and Tailwind CSS.",
+  "description": "Local-only Phosphor Tactical command-deck simulation built with Electron, Vite, React, Three.js, and Tailwind CSS.",
   "type": "module",
   "main": "dist-electron/main.js",
   "scripts": {
@@ -14,7 +14,7 @@
     "test": "vitest run",
     "test:e2e": "playwright test",
     "test:watch": "vitest",
-    "visual:smoke": "node scripts/visual-smoke.mjs"
+    "visual:smoke": "playwright test tests/e2e/entry-flow.spec.ts tests/e2e/command-deck.spec.ts tests/e2e/mobile-command-deck.spec.ts tests/e2e/local-only.spec.ts"
   },
   "build": {
     "appId": "local.sek.internal",
@@ -42,7 +42,6 @@
     "lucide-react": "^1.16.0",
     "react": "^19.2.6",
     "react-dom": "^19.2.6",
-    "recharts": "^3.8.1",
     "three": "^0.184.0",
     "zustand": "^5.0.13"
   },

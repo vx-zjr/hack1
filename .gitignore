@@ -8,6 +8,7 @@ visual-*.png
 visual-report.json
 .vite/
 .worktrees/
+.superpowers/
 .env
 .env.*
 !.env.example

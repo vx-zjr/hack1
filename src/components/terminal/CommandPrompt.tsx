@@ -47,12 +47,14 @@ export function CommandPrompt({ value, onChange, onSubmit, history, disabled }: 
 
   const completeCommand = () => {
     const normalized = value.trim().toLowerCase();
-    if (normalized.length === 0 || /\s/.test(normalized)) return;
+    if (normalized.length === 0 || /\s/.test(normalized)) return false;
     const matches = commandNames.filter((commandName) => commandName.startsWith(normalized));
     if (matches.length === 1) {
       setHistoryIndex(null);
       onChange(`${matches[0]} `);
+      return true;
     }
+    return false;
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -81,9 +83,8 @@ export function CommandPrompt({ value, onChange, onSubmit, history, disabled }: 
       return;
     }
 
-    if (event.key === 'Tab') {
+    if (event.key === 'Tab' && !event.shiftKey && completeCommand()) {
       event.preventDefault();
-      completeCommand();
     }
   };
 

@@ -44,7 +44,7 @@ export default function CommandDeckPage() {
         <div className="deck-status-strip__clock"><Clock3 size={13} /><LocalClock /></div>
       </header>
 
-      <div className="command-deck__layout">
+      <div className={`command-deck__layout${world.settings.telemetryOpen ? ' telemetry-is-open' : ''}`}>
         <NavigationRail activePanel={activePanel} onSelect={selectNavigation} />
 
         <section className="terminal-workspace" aria-label="Primary terminal workspace">
@@ -79,7 +79,7 @@ export default function CommandDeckPage() {
 
         <TelemetryPanel
           world={world}
-          expanded={world.settings.telemetryOpen}
+          open={world.settings.telemetryOpen}
           onToggle={() => setSetting('telemetryOpen', !world.settings.telemetryOpen)}
         />
       </div>

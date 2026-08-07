@@ -90,4 +90,56 @@ describe('simulated forensic and privilege commands', () => {
     expect(root.evidence).toContain('root-sek-agent');
     expect(run('su root', root).world.sessions[root.activeSessionId].privilege).toBe('root');
   });
+
+  it('does not expose node14 sek-agent logs from the gateway', () => {
+    const gateway = createInitialWorld();
+
+    expect(text(run('journalctl', gateway))).not.toContain('sek-agent');
+    expect(text(run('logs', gateway))).not.toContain('sek-agent');
+  });
+
+  it('keeps node14 root evidence bound to the active node14 session', () => {
+    const audited = run('audit sek-agent', worldOnNode14AsOps()).world;
+    const exploited = run('exploit sek-agent', audited).world;
+    const gateway = run('disconnect', exploited).world;
+
+    expect(text(run('sudo -s', gateway))).toContain('Permission denied');
+    expect(text(run('su root', gateway))).toContain('Permission denied');
+  });
+
+  it('does not grant manifest evidence for a copied lookalike path on another host', () => {
+    const world = createInitialWorld();
+    const manifest = world.hosts.node14.filesystem['/srv/archive/manifest.db'];
+    world.hosts.gateway.filesystem['/srv/archive/manifest.db'] = { ...manifest };
+
+    const result = run('hash /srv/archive/manifest.db', world);
+    expect(text(result)).toContain('SHA256');
+    expect(result.world.evidence).not.toContain('manifest-hash');
+  });
+
+  it('does not grant audit evidence when audit has surplus arguments', () => {
+    const result = run('audit sek-agent extra', worldOnNode14AsOps());
+
+    expect(text(result)).toContain('usage: audit <service>');
+    expect(result.world.evidence).not.toContain('audit-sek-agent');
+  });
+
+  it('rejects invalid forensic and service argument counts without side effects', () => {
+    const world = worldOnNode14AsOps();
+    const commands = [
+      ['trace sek-agent extra', 'usage: trace <service>'],
+      ['hash /srv/archive/manifest.db extra', 'usage: hash <file>'],
+      ['strings /srv/archive/manifest.db extra', 'usage: strings <file>'],
+      ['diff /srv/archive/manifest.db /srv/archive/manifest.db extra', 'usage: diff <file> <file>'],
+      ['services extra', 'usage: services'],
+      ['systemctl status sek-agent extra', 'usage: systemctl status <service>'],
+      ['journalctl -u', 'usage: journalctl [-u service]'],
+    ] as const;
+
+    for (const [command, expected] of commands) {
+      const result = run(command, world);
+      expect(text(result)).toContain(expected);
+      expect(result.world.evidence).toEqual(world.evidence);
+    }
+  });
 });

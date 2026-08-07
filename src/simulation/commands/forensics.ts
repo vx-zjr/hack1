@@ -3,6 +3,7 @@ import { canRead, readEntry, resolvePath } from '../world/filesystem';
 import { getActiveHost, getActiveSession } from '../world/worldQueries';
 
 const line = (text: string, tone: CommandResult['lines'][number]['tone'] = 'normal') => ({ text, tone });
+const usage = (command: string, syntax: string) => line(`${command}: usage: ${syntax}`, 'warning');
 
 const virtualFile = (command: string, world: SimulationWorld, suppliedPath: string | undefined):
   | { path: string; entry: VirtualEntry }
@@ -39,9 +40,14 @@ const serviceMissing = (command: string, supplied: string | undefined) => line(`
 const journalctl: CommandHandler = {
   name: 'journalctl', aliases: [], usage: 'journalctl [-u service]', summary: 'Read deterministic simulated journal entries.',
   execute: (args, context) => {
-    const service = args[0] === '-u' ? args[1] : undefined;
-    if (service && (!activeSekAgent(context.world) || service !== 'sek-agent')) return { world: context.world, lines: [serviceMissing('journalctl', service)] };
     const host = getActiveHost(context.world);
+    if (!args.length) {
+      return activeSekAgent(context.world)
+        ? { world: context.world, lines: [line(`SIMULATED JOURNAL host=${host.hostname}`, 'muted'), line('sek-agent[214]: policy loaded'), line('sek-agent[214]: archive manifest watcher online')] }
+        : { world: context.world, lines: [line(`SIMULATED JOURNAL host=${host.hostname}`, 'muted'), line(`${host.hostname}: virtual local journal has no service alerts`)] };
+    }
+    if (args.length !== 2 || args[0] !== '-u') return { world: context.world, lines: [usage('journalctl', 'journalctl [-u service]')] };
+    if (!activeSekAgent(context.world) || args[1] !== 'sek-agent') return { world: context.world, lines: [serviceMissing('journalctl', args[1])] };
     return { world: context.world, lines: [line(`SIMULATED JOURNAL host=${host.hostname}`, 'muted'), line('sek-agent[214]: policy loaded'), line('sek-agent[214]: archive manifest watcher online')] };
   },
 };
@@ -49,7 +55,13 @@ const journalctl: CommandHandler = {
 const logs: CommandHandler = {
   name: 'logs', aliases: [], usage: 'logs [service]', summary: 'Show literal simulated service logs.',
   execute: (args, context) => {
-    if (args[0] && (!activeSekAgent(context.world) || args[0] !== 'sek-agent')) return { world: context.world, lines: [serviceMissing('logs', args[0])] };
+    if (args.length > 1) return { world: context.world, lines: [usage('logs', 'logs [service]')] };
+    if (!args.length) {
+      return activeSekAgent(context.world)
+        ? { world: context.world, lines: [line('sek-agent: simulated log stream'), line('sek-agent: manifest policy accepted')] }
+        : { world: context.world, lines: [line(`${getActiveHost(context.world).hostname}: no simulated service logs`, 'muted')] };
+    }
+    if (!activeSekAgent(context.world) || args[0] !== 'sek-agent') return { world: context.world, lines: [serviceMissing('logs', args[0])] };
     return { world: context.world, lines: [line('sek-agent: simulated log stream'), line('sek-agent: manifest policy accepted')] };
   },
 };
@@ -62,6 +74,7 @@ const dmesg: CommandHandler = {
 const audit: CommandHandler = {
   name: 'audit', aliases: [], usage: 'audit <service>', summary: 'Audit a literal simulated service.',
   execute: (args, context) => {
+    if (args.length !== 1) return { world: context.world, lines: [usage('audit', 'audit <service>')] };
     if (!activeSekAgent(context.world) || args[0] !== 'sek-agent') return { world: context.world, lines: [serviceMissing('audit', args[0])] };
     return { world: addEvidence(context.world, 'audit-sek-agent'), lines: [line('audit: sek-agent simulated boundary weakness recorded', 'success')] };
   },
@@ -70,9 +83,12 @@ const audit: CommandHandler = {
 const hash: CommandHandler = {
   name: 'hash', aliases: [], usage: 'hash <file>', summary: 'Hash virtual-file content deterministically.',
   execute: (args, context) => {
+    if (args.length !== 1) return { world: context.world, lines: [usage('hash', 'hash <file>')] };
     const result = virtualFile('hash', context.world, args[0]);
     if ('failure' in result) return { world: context.world, lines: [result.failure] };
-    const world = result.path === '/srv/archive/manifest.db' ? addEvidence(context.world, 'manifest-hash') : context.world;
+    const world = activeSekAgent(context.world) && result.path === '/srv/archive/manifest.db' && result.entry.content === 'archive manifest\n'
+      ? addEvidence(context.world, 'manifest-hash')
+      : context.world;
     return { world, lines: [line(`SHA256 ${deterministicHash(result.entry.content || '')} ${result.path}`)] };
   },
 };
@@ -80,6 +96,7 @@ const hash: CommandHandler = {
 const strings: CommandHandler = {
   name: 'strings', aliases: [], usage: 'strings <file>', summary: 'Read printable strings from a virtual file.',
   execute: (args, context) => {
+    if (args.length !== 1) return { world: context.world, lines: [usage('strings', 'strings <file>')] };
     const result = virtualFile('strings', context.world, args[0]);
     if ('failure' in result) return { world: context.world, lines: [result.failure] };
     const strings = (result.entry.content || '').match(/[ -~]{4,}/g) || [];
@@ -95,6 +112,7 @@ const events: CommandHandler = {
 const trace: CommandHandler = {
   name: 'trace', aliases: [], usage: 'trace <service>', summary: 'Trace a literal simulated service.',
   execute: (args, context) => {
+    if (args.length !== 1) return { world: context.world, lines: [usage('trace', 'trace <service>')] };
     if (!activeSekAgent(context.world) || args[0] !== 'sek-agent') return { world: context.world, lines: [serviceMissing('trace', args[0])] };
     return { world: context.world, lines: [line('trace: sek-agent simulated syscall snapshot'), line('sek-agent -> /srv/archive/manifest.db')] };
   },
@@ -116,6 +134,7 @@ const watch: CommandHandler = {
 const diff: CommandHandler = {
   name: 'diff', aliases: [], usage: 'diff <file> <file>', summary: 'Compare two virtual files.',
   execute: (args, context) => {
+    if (args.length !== 2) return { world: context.world, lines: [usage('diff', 'diff <file> <file>')] };
     const left = virtualFile('diff', context.world, args[0]);
     const right = virtualFile('diff', context.world, args[1]);
     if ('failure' in left) return { world: context.world, lines: [left.failure] };

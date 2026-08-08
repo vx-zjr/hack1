@@ -7,7 +7,7 @@ import type { AppConfig } from '../src/types.js';
 
 const dbs: ReturnType<typeof createTestDatabase>[] = [];
 const config: AppConfig = { host: '127.0.0.1', port: 8080, dataDir: process.cwd(), uploadDir: process.cwd(), sessionTtlHours: 1,
-  maxImageBytes: 5 * 1024 * 1024, adminUsername: 'admin', adminPassword: 'admin-secret', seedViewerUsername: 'test', seedViewerPassword: '123', nodeEnv: 'test' };
+  maxImageBytes: 5 * 1024 * 1024, adminUsername: 'admin', adminPassword: 'admin-secret', seedViewerUsername: 'test', seedViewerPassword: '123', nodeEnv: 'test', secureCookies: false };
 afterEach(() => { for (const db of dbs.splice(0)) db.close(); });
 
 describe('persistence and security primitives', () => {

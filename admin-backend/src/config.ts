@@ -9,6 +9,13 @@ const numberFrom = (value: string | undefined, fallback: number, name: string): 
   return parsed;
 };
 
+const booleanFrom = (value: string | undefined, fallback: boolean): boolean => {
+  if (value === undefined || value === '') return fallback;
+  if (['1', 'true', 'yes', 'on'].includes(value.toLowerCase())) return true;
+  if (['0', 'false', 'no', 'off'].includes(value.toLowerCase())) return false;
+  throw new Error('SECURE_COOKIES must be a boolean');
+};
+
 export const loadConfig = (env: NodeJS.ProcessEnv = process.env): AppConfig => {
   const nodeEnv = env.NODE_ENV ?? 'development';
   const adminUsername = env.ADMIN_USERNAME ?? 'admin';
@@ -31,5 +38,6 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env): AppConfig => {
     seedViewerUsername: env.SEED_VIEWER_USERNAME ?? 'test',
     seedViewerPassword: env.SEED_VIEWER_PASSWORD ?? '123',
     nodeEnv,
+    secureCookies: booleanFrom(env.SECURE_COOKIES, nodeEnv === 'production'),
   };
 };

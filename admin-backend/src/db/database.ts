@@ -15,5 +15,5 @@ export const initializeDatabase = (config: AppConfig, filename?: string): Databa
 export const createTestDatabase = (config: Partial<AppConfig> = {}): DatabasePort => initializeDatabase({
   host: '127.0.0.1', port: 8080, dataDir: process.cwd(), uploadDir: process.cwd(), sessionTtlHours: 24,
   maxImageBytes: 5 * 1024 * 1024, adminUsername: 'admin', adminPassword: 'admin-secret',
-  seedViewerUsername: 'test', seedViewerPassword: '123', nodeEnv: 'test', ...config,
+  seedViewerUsername: 'test', seedViewerPassword: '123', nodeEnv: 'test', secureCookies: false, ...config,
 }, ':memory:');

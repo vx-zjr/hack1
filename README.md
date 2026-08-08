@@ -78,7 +78,7 @@ The repository also includes a self-hosted management service for small text/ima
 
 ```powershell
 Copy-Item .env.example .env
-# Edit .env and replace ADMIN_PASSWORD before starting.
+# Edit .env and replace ADMIN_PASSWORD before starting. Set SECURE_COOKIES=true when serving over HTTPS.
 docker compose up --build -d
 ```
 

@@ -6,6 +6,7 @@ services:
       - .env
     environment:
       NODE_ENV: production
+      SECURE_COOKIES: ${SECURE_COOKIES:-false}
       DATA_DIR: /app/data
       UPLOAD_DIR: /app/data/uploads
       PORT: 8080

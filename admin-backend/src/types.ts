@@ -15,6 +15,7 @@ export interface AppConfig {
   seedViewerUsername: string;
   seedViewerPassword: string;
   nodeEnv: string;
+  secureCookies: boolean;
 }
 
 export interface UserRow {

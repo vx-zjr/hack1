@@ -46,7 +46,7 @@ export const registerAuthRoutes = (app: FastifyInstance, db: DatabaseSync, confi
     failures.delete(key);
     const session = createSession(db, user.id, config.sessionTtlHours, now);
     db.prepare('UPDATE users SET last_login_at = ?, updated_at = ? WHERE id = ?').run(now, now, user.id);
-    setSessionCookie(reply, session.token, config.nodeEnv === 'production');
+    setSessionCookie(reply, session.token, config.secureCookies);
     writeAudit(db, { userId: user.id, action: 'login_success', ip: request.ip, now });
     await reply.send({ user: { id: user.id, username: user.username, role: user.role, enabled: true } });
   });
@@ -57,7 +57,7 @@ export const registerAuthRoutes = (app: FastifyInstance, db: DatabaseSync, confi
     const token = request.cookies[SESSION_COOKIE];
     if (token) revokeSession(db, token);
     if (user) writeAudit(db, { userId: user.id, action: 'logout', ip: request.ip });
-    reply.clearCookie(SESSION_COOKIE, { httpOnly: true, sameSite: 'strict', secure: config.nodeEnv === 'production', path: '/' });
+    reply.clearCookie(SESSION_COOKIE, { httpOnly: true, sameSite: 'strict', secure: config.secureCookies, path: '/' });
     await reply.send({ ok: true });
   });
 

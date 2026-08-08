@@ -15,7 +15,7 @@ describe('admin flows', () => {
     render(<App />);
     expect(await screen.findByRole('heading', { name: '系统概览' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: '用户' })).toBeInTheDocument();
-    expect(screen.getByText('1')).toBeInTheDocument();
+    expect(await screen.findByText('1')).toBeInTheDocument();
   });
 
   it('redirects a viewer away from admin routes', async () => {

@@ -6,6 +6,7 @@ import { seedUsers } from './db/seed.js';
 import { registerAuthDecorations } from './auth/authPlugin.js';
 import { registerAuthRoutes } from './routes/authRoutes.js';
 import { registerUserRoutes } from './routes/userRoutes.js';
+import { registerResourceRoutes } from './routes/resourceRoutes.js';
 
 export interface AppDependencies {
   config: AppConfig;
@@ -21,6 +22,7 @@ export const buildApp = async ({ config, db }: AppDependencies): Promise<Fastify
   app.get('/health', async () => ({ status: 'ok', storage: 'ready' }));
   registerAuthRoutes(app, db.raw, config);
   registerUserRoutes(app, db.raw);
+  registerResourceRoutes(app, db.raw, config);
   app.addHook('onClose', async () => db.close());
   return app;
 };

@@ -3,13 +3,7 @@
    Dark-terminal aesthetic. Phosphor-green primary, cyan secondary, monospace-first.
    ========================================================================== */
 
-/* Google Fonts — substitution note:
-   No custom fonts were provided, so we're loading nearest matches from Google Fonts.
-   - JetBrains Mono       → primary monospace (terminal, UI, code)
-   - Space Grotesk        → display / brand wordmark
-   - Inter                → fallback sans for dense UI copy
-   Replace with licensed .ttf/.woff2 in fonts/ when available. */
-@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap');
+/* No custom font files ship with the app. Use local operating-system stacks. */
 
 :root {
   /* -------- Colors: core surfaces -------- */
@@ -60,9 +54,9 @@
   --info-faint:     rgba(139, 156, 255, 0.12);
 
   /* -------- Typography: families -------- */
-  --font-mono:    'JetBrains Mono', 'SF Mono', 'Menlo', ui-monospace, monospace;
-  --font-display: 'Space Grotesk', 'Inter', system-ui, sans-serif;
-  --font-sans:    'Inter', system-ui, -apple-system, sans-serif;
+  --font-mono:    'Cascadia Code', 'SFMono-Regular', Consolas, ui-monospace, monospace;
+  --font-display: 'Arial Narrow', 'Segoe UI', system-ui, sans-serif;
+  --font-sans:    'Segoe UI', system-ui, -apple-system, sans-serif;
 
   /* -------- Typography: scale -------- */
   --fs-micro:  10px;   /* uppercase labels, chips */

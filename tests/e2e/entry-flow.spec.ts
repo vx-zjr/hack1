@@ -29,3 +29,24 @@ test('invalid credentials return to the login form with a field error', async ({
   await expect(page.getByTestId('handshake-screen')).toBeVisible();
   await expect(page.getByText('输入错误，请联系管理员')).toBeVisible({ timeout: 5_000 });
 });
+
+test('desktop particle scene renders WebGL and advances its morph HUD', async ({ page }) => {
+  await page.addInitScript(() => localStorage.clear());
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.goto('/');
+  await page.getByTestId('skip-boot').click();
+
+  expect(page.viewportSize()).toEqual({ width: 1440, height: 900 });
+  const scene = page.getByTestId('model-scene');
+  const canvas = scene.locator('canvas');
+  await expect(scene).toBeVisible();
+  await expect(canvas).toBeVisible();
+  await expect(scene).toHaveAttribute('data-animate', 'true');
+  await expect(page.getByTestId('particle-static-fallback')).toBeHidden();
+
+  const state = page.getByTestId('particle-state');
+  await expect(state).toHaveText('HOLD');
+  const initialState = await state.textContent();
+  await expect.poll(() => state.textContent(), { timeout: 4_500 }).not.toBe(initialState);
+  await expect(state).toHaveText('DISPERSE');
+});

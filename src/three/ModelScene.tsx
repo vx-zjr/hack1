@@ -853,7 +853,7 @@ export const ModelScene = memo(function ModelScene(props: ModelSceneProps) {
           <br />
           <b className="text-[var(--fg-primary)]">FORM</b> <span ref={formRef} className="glow">01/35</span>
           <br />
-          <b className="text-[var(--fg-primary)]">STATE</b> <span ref={stateTextRef} className="cyan">HOLD</span>
+          <b className="text-[var(--fg-primary)]">STATE</b> <span ref={stateTextRef} className="cyan" data-testid="particle-state">HOLD</span>
         </div>
         <div className="terminal-border absolute right-5 top-5 p-3 text-right leading-5">
           MODEL //

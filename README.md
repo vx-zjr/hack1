@@ -60,7 +60,7 @@ npm run dist
 - `npm run build` type-checks the renderer and Electron code, then creates the production renderer build.
 - `npm run dist` builds and packages the desktop application with Electron Builder.
 
-The application bundles its fonts, visual assets, Three.js particle system, simulation data, and command engine. A production build therefore has no required runtime external network dependency.
+The application uses operating-system font stacks and bundles its visual assets, Three.js particle system, simulation data, and command engine. No custom font files or remote font services are required, so a production build has no required runtime external network dependency.
 
 ## Safety boundary
 

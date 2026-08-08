@@ -14,7 +14,14 @@
     "test": "vitest run",
     "test:e2e": "playwright test",
     "test:watch": "vitest",
-    "visual:smoke": "playwright test tests/e2e/entry-flow.spec.ts tests/e2e/command-deck.spec.ts tests/e2e/mobile-command-deck.spec.ts tests/e2e/local-only.spec.ts"
+    "visual:smoke": "playwright test tests/e2e/entry-flow.spec.ts tests/e2e/command-deck.spec.ts tests/e2e/mobile-command-deck.spec.ts tests/e2e/local-only.spec.ts",
+    "admin:api": "npm --prefix admin-backend run dev",
+    "admin:api:test": "npm --prefix admin-backend test",
+    "admin:api:typecheck": "npm --prefix admin-backend run typecheck",
+    "admin:web": "npm --prefix admin-web run dev",
+    "admin:test": "npm --prefix admin-web test",
+    "admin:build": "npm --prefix admin-backend run build && npm --prefix admin-web run build",
+    "admin:smoke": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/admin-smoke.ps1"
   },
   "build": {
     "appId": "local.sek.internal",

@@ -1,0 +1,20 @@
+import Fastify, { type FastifyInstance } from 'fastify';
+import cookie from '@fastify/cookie';
+import multipart from '@fastify/multipart';
+import type { AppConfig, DatabasePort } from './types.js';
+import { seedUsers } from './db/seed.js';
+
+export interface AppDependencies {
+  config: AppConfig;
+  db: DatabasePort;
+}
+
+export const buildApp = async ({ config, db }: AppDependencies): Promise<FastifyInstance> => {
+  const app = Fastify({ logger: config.nodeEnv !== 'test' });
+  await app.register(cookie, { hook: 'onRequest' });
+  await app.register(multipart, { limits: { fileSize: config.maxImageBytes, files: 1, fields: 4 } });
+  seedUsers(db, config);
+  app.get('/health', async () => ({ status: 'ok', storage: 'ready' }));
+  app.addHook('onClose', async () => db.close());
+  return app;
+};

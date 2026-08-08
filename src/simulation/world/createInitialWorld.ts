@@ -26,6 +26,24 @@ const protectedFile = (path: string, content: string): VirtualEntry => ({
   content,
 });
 
+const withFilesystemAncestors = (entries: Record<string, VirtualEntry>): Record<string, VirtualEntry> => {
+  const filesystem: Record<string, VirtualEntry> = {
+    '/': directory('/'),
+    '/root': directory('/root'),
+  };
+
+  for (const path of Object.keys(entries)) {
+    const segments = path.split('/').filter(Boolean);
+    let parent = '';
+    for (const segment of segments.slice(0, -1)) {
+      parent += `/${segment}`;
+      filesystem[parent] ??= directory(parent);
+    }
+  }
+
+  return { ...filesystem, ...entries };
+};
+
 const host = (
   id: string,
   ip: string,
@@ -41,7 +59,7 @@ const host = (
   discovered,
   services: [],
   processes: [],
-  filesystem,
+  filesystem: withFilesystemAncestors(filesystem),
 });
 
 const mission = (id: MissionId, status: 'locked' | 'available') => ({

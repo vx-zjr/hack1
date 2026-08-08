@@ -1,5 +1,5 @@
 import type { CommandHandler, CommandResult, SimulationWorld, VirtualEntry } from '../types';
-import { canExecute, canRead, listDirectory, readEntry, resolvePath } from '../world/filesystem';
+import { accessPath, listDirectory, readEntry, resolvePath } from '../world/filesystem';
 import { getActiveHost, getActiveSession } from '../world/worldQueries';
 
 const line = (text: string, tone: CommandResult['lines'][number]['tone'] = 'normal') => ({ text, tone });
@@ -11,7 +11,6 @@ const withSession = (world: SimulationWorld, sessionId: string, changes: Partial
 });
 
 const directoryFor = (world: SimulationWorld, path: string): VirtualEntry | undefined => {
-  if (path === '/') return { path: '/', kind: 'directory', owner: 'root', mode: 'drwxr-xr-x' };
   const session = getActiveSession(world);
   return readEntry(world, session.id, path);
 };
@@ -72,7 +71,9 @@ const cd: CommandHandler = {
     const entry = directoryFor(context.world, path);
     if (!entry) return { world: context.world, lines: [error('cd', path, 'No such file or directory')] };
     if (entry.kind !== 'directory') return { world: context.world, lines: [error('cd', path, 'Not a directory')] };
-    if (!canExecute(entry, session)) return { world: context.world, lines: [error('cd', path, 'Permission denied')] };
+    if (accessPath(context.world, session.id, path, ['execute']).status !== 'ok') {
+      return { world: context.world, lines: [error('cd', path, 'Permission denied')] };
+    }
     return { world: withSession(context.world, session.id, { cwd: path }), lines: [] };
   },
 };
@@ -85,7 +86,9 @@ const ls: CommandHandler = {
     const entry = directoryFor(context.world, path);
     if (!entry) return { world: context.world, lines: [error('ls', path, 'No such file or directory')] };
     if (entry.kind !== 'directory') return { world: context.world, lines: [error('ls', path, 'Not a directory')] };
-    if (!canRead(entry, session) || !canExecute(entry, session)) return { world: context.world, lines: [error('ls', path, 'Permission denied')] };
+    if (accessPath(context.world, session.id, path, ['read', 'execute']).status !== 'ok') {
+      return { world: context.world, lines: [error('ls', path, 'Permission denied')] };
+    }
     return { world: context.world, lines: listDirectory(context.world, session.id, path).map((item) => line(item.path.split('/').at(-1) || '/')) };
   },
 };

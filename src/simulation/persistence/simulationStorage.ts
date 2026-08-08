@@ -11,7 +11,9 @@ import type {
   TerminalLine,
   VirtualEntry,
 } from '../types';
+import { missionDefinitions } from '../missions/definitions';
 import { createInitialWorld } from '../world/createInitialWorld';
+import { resolvePath } from '../world/filesystem';
 
 export const STORE_NAME = 'sek-sim-v1';
 
@@ -22,6 +24,8 @@ const hostRoles = new Set<SimHost['role']>(['gateway', 'linux', 'nas', 'camera',
 const outputTones = new Set<TerminalLine['tone']>(['normal', 'muted', 'success', 'warning', 'danger', 'info']);
 const privileges = new Set<SimSession['privilege']>(['guest', 'user', 'root']);
 const missionStatuses = new Set<MissionState['status']>(['locked', 'available', 'active', 'complete']);
+const tutorialHostIds = ['gateway', 'node14', 'node27', 'nas31', 'camera42', 'db50', 'app61', 'node72', 'camera83', 'archive90'];
+const requiredCredentialIds = ['ops-alpha', 'archive-root'];
 
 export type HydrationResult = {
   world: SimulationWorld;
@@ -114,6 +118,70 @@ const maximumOrdinal = (ids: string[], pattern: RegExp): number => ids.reduce((m
   return Number.isSafeInteger(parsed) ? Math.max(maximum, parsed) : maximum;
 }, 0);
 
+const hasUniqueStrings = (values: string[]): boolean => new Set(values).size === values.length;
+
+const hasMatchingRecordIds = <T extends { id: string }>(records: Record<string, T>): boolean =>
+  Object.entries(records).every(([key, record]) => record.id === key);
+
+const hasValidFilesystem = (host: SimHost): boolean => {
+  const filesystem = host.filesystem;
+  if (filesystem['/']?.kind !== 'directory' || filesystem['/root']?.kind !== 'directory') return false;
+
+  return Object.entries(filesystem).every(([key, entry]) => {
+    if (key !== entry.path || !key.startsWith('/') || resolvePath('/', key) !== key) return false;
+    if (key === '/') return entry.kind === 'directory';
+    const parentPath = key.slice(0, key.lastIndexOf('/')) || '/';
+    return filesystem[parentPath]?.kind === 'directory';
+  });
+};
+
+const hasValidMissionProgress = (world: SimulationWorld): boolean => {
+  if (Object.keys(world.missions).length !== missionIds.length || !hasMatchingRecordIds(world.missions)) return false;
+
+  for (const missionId of missionIds) {
+    const state = world.missions[missionId];
+    const objectiveIds = missionDefinitions[missionId].objectives.map((objective) => objective.id);
+    if (state.objectiveIndex > objectiveIds.length || !hasUniqueStrings(state.completedObjectives)) return false;
+    if (state.completedObjectives.length !== state.objectiveIndex) return false;
+    if (!state.completedObjectives.every((objectiveId, index) => objectiveId === objectiveIds[index])) return false;
+    if (state.status === 'complete' ? state.objectiveIndex !== objectiveIds.length : state.objectiveIndex >= objectiveIds.length) return false;
+  }
+
+  const activeMissionIds = missionIds.filter((missionId) => world.missions[missionId].status === 'active');
+  return world.activeMissionId === null
+    ? activeMissionIds.length === 0
+    : activeMissionIds.length === 1 && activeMissionIds[0] === world.activeMissionId;
+};
+
+const hasWorldIntegrity = (world: SimulationWorld): boolean => {
+  if (!tutorialHostIds.every((hostId) => world.hosts[hostId] !== undefined)
+    || !requiredCredentialIds.every((credentialId) => world.credentials[credentialId] !== undefined)
+    || !hasMatchingRecordIds(world.hosts)
+    || !hasMatchingRecordIds(world.credentials)
+    || !hasMatchingRecordIds(world.sessions)
+    || !Object.values(world.hosts).every(hasValidFilesystem)
+    || !Object.values(world.credentials).every((credential) => world.hosts[credential.hostId] !== undefined)
+    || world.sessions.local === undefined
+    || !Object.values(world.sessions).every((session) => {
+      const host = world.hosts[session.hostId];
+      return host !== undefined
+        && resolvePath('/', session.cwd) === session.cwd
+        && host.filesystem[session.cwd]?.kind === 'directory';
+    })
+    || !hasUniqueStrings(world.sessionOrder)
+    || world.sessionOrder.length !== Object.keys(world.sessions).length
+    || !world.sessionOrder.every((sessionId) => world.sessions[sessionId] !== undefined)
+    || world.sessions[world.activeSessionId] === undefined
+    || !hasUniqueStrings(world.transcript.map((line) => line.id))
+    || !hasValidMissionProgress(world)) {
+    return false;
+  }
+
+  return world.pendingChoice === null || (world.pendingChoice.options.length > 0
+    && hasUniqueStrings(world.pendingChoice.options)
+    && world.pendingChoice.options.every((hostId) => world.hosts[hostId] !== undefined));
+};
+
 const isSimulationWorld = (value: unknown): value is SimulationWorld => {
   if (!isRecord(value)
     || value.schemaVersion !== 1
@@ -137,15 +205,10 @@ const isSimulationWorld = (value: unknown): value is SimulationWorld => {
     return false;
   }
 
-  const sessions = value.sessions as Record<string, unknown>;
-  const transcript = value.transcript as TerminalLine[];
-  const sessionIds = Object.entries(sessions).flatMap(([key, session]) =>
-    isSession(session) ? [key, session.id] : [key],
-  );
-  return value.sessionOrder.every((sessionId) => sessions[sessionId] !== undefined)
-    && sessions[value.activeSessionId] !== undefined
-    && value.nextLineSequence > maximumOrdinal(transcript.map((line) => line.id), /^line-(\d+)$/)
-    && value.nextSessionSequence > maximumOrdinal(sessionIds, /^ssh-.*-(\d+)$/);
+  const world = value as SimulationWorld;
+  return hasWorldIntegrity(world)
+    && world.nextLineSequence > maximumOrdinal(world.transcript.map((line) => line.id), /^line-(\d+)$/)
+    && world.nextSessionSequence > maximumOrdinal(Object.keys(world.sessions), /^ssh-.*-(\d+)$/);
 };
 
 const withBounds = (world: SimulationWorld): SimulationWorld => ({

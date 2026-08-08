@@ -1,5 +1,5 @@
 import type { CommandHandler, CommandResult, SimulationWorld, VirtualEntry } from '../types';
-import { canExecute, canRead, canTraversePath, canWrite, readEntry, resolvePath } from '../world/filesystem';
+import { accessPath, canWrite, readEntry, resolvePath } from '../world/filesystem';
 import { getActiveHost, getActiveSession } from '../world/worldQueries';
 
 const line = (text: string, tone: CommandResult['lines'][number]['tone'] = 'normal') => ({ text, tone });
@@ -15,7 +15,9 @@ const readableFile = (command: string, world: SimulationWorld, suppliedPath: str
   const session = getActiveSession(world);
   if (!entry) return { path, failure: error(command, path, 'No such file or directory') };
   if (entry.kind !== 'file') return { path, failure: error(command, path, 'Not a directory') };
-  if (!canRead(entry, session)) return { path, failure: error(command, path, 'Permission denied') };
+  if (accessPath(world, session.id, path, ['read']).status !== 'ok') {
+    return { path, failure: error(command, path, 'Permission denied') };
+  }
   return { path, entry };
 };
 
@@ -83,11 +85,16 @@ const find: CommandHandler = {
     const patternIndex = args.indexOf('-name');
     const pattern = patternIndex >= 0 ? args[patternIndex + 1] : undefined;
     const { path, entry } = entryAt(context.world, baseArgument);
-    if (path !== '/' && !entry) return { world: context.world, lines: [error('find', path, 'No such file or directory')] };
+    if (!entry) return { world: context.world, lines: [error('find', path, 'No such file or directory')] };
     if (entry && entry.kind !== 'directory') return { world: context.world, lines: [error('find', path, 'Not a directory')] };
-    if (entry && (!canTraversePath(context.world, getActiveSession(context.world).id, path) || !canRead(entry, getActiveSession(context.world)) || !canExecute(entry, getActiveSession(context.world)))) return { world: context.world, lines: [error('find', path, 'Permission denied')] };
+    const session = getActiveSession(context.world);
+    if (accessPath(context.world, session.id, path, ['read', 'execute']).status !== 'ok') {
+      return { world: context.world, lines: [error('find', path, 'Permission denied')] };
+    }
     const prefix = path === '/' ? '/' : `${path}/`;
-    const results = Object.values(getActiveHost(context.world).filesystem).filter((candidate) => candidate.path.startsWith(prefix) && (!pattern || globMatches(candidate.path.split('/').at(-1) || '', pattern)));
+    const results = Object.values(getActiveHost(context.world).filesystem).filter((candidate) => candidate.path.startsWith(prefix)
+      && accessPath(context.world, session.id, candidate.path).status === 'ok'
+      && (!pattern || globMatches(candidate.path.split('/').at(-1) || '', pattern)));
     return { world: context.world, lines: results.sort((a, b) => a.path.localeCompare(b.path)).map((candidate) => line(candidate.path)) };
   },
 };
@@ -97,14 +104,13 @@ const baseName = (path: string) => path.slice(path.lastIndexOf('/') + 1);
 
 const writableParent = (world: SimulationWorld, command: string, path: string) => {
   const parentPath = parentOf(path);
-  const { entry: lookedUpParent } = entryAt(world, parentPath);
-  const entry = parentPath === '/'
-    ? { path: '/', kind: 'directory' as const, owner: 'root', mode: 'drwxr-xr-x' }
-    : lookedUpParent;
+  const { entry } = entryAt(world, parentPath);
   const session = getActiveSession(world);
   if (!entry) return error(command, parentPath, 'No such file or directory');
   if (entry.kind !== 'directory') return error(command, parentPath, 'Not a directory');
-  if (!canWrite(entry, session)) return error(command, parentPath, 'Permission denied');
+  if (accessPath(world, session.id, parentPath, ['write', 'execute']).status !== 'ok') {
+    return error(command, parentPath, 'Permission denied');
+  }
   return undefined;
 };
 
@@ -143,6 +149,9 @@ const chmod: CommandHandler = {
     const { path, entry } = entryAt(context.world, suppliedPath);
     const session = getActiveSession(context.world);
     if (!entry) return { world: context.world, lines: [error('chmod', path, 'No such file or directory')] };
+    if (accessPath(context.world, session.id, path).status !== 'ok') {
+      return { world: context.world, lines: [error('chmod', path, 'Permission denied')] };
+    }
     if (session.privilege !== 'root' && session.username !== entry.owner) return { world: context.world, lines: [error('chmod', path, 'Permission denied')] };
     const symbols = mode.split('').map((digit) => {
       const value = Number(digit);

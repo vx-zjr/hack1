@@ -1,5 +1,5 @@
 import type { CommandHandler, CommandResult, Credential, SimHost, SimulationWorld, VirtualEntry } from '../types';
-import { resolvePath } from '../world/filesystem';
+import { accessPath, canWrite, resolvePath } from '../world/filesystem';
 import { getActiveHost, getActiveSession } from '../world/worldQueries';
 import { findSimHost, matchingSimHosts, simulatedAddress } from './network';
 
@@ -23,7 +23,7 @@ const connectToHost = (world: SimulationWorld, host: SimHost, requestedUser: str
   const credential = Object.values(world.credentials).find((candidate) => candidate.hostId === host.id && candidate.discovered && (!requestedUser || requestedUser === candidate.username || requestedUser === credentialUser(candidate)));
   if (!credential) return { world, lines: [line(`ssh: ${simulatedAddress(host)}: Permission denied`, 'danger')] };
 
-  const user = requestedUser || credentialUser(credential);
+  const user = credentialUser(credential);
   const ordinal = world.nextSessionSequence;
   if (!Number.isSafeInteger(ordinal) || ordinal < 1 || ordinal >= Number.MAX_SAFE_INTEGER) {
     return { world, lines: [line('ssh: session sequence exhausted', 'danger')] };
@@ -112,7 +112,9 @@ const keys: CommandHandler = {
   execute: (_args, context) => {
     const activeHost = getActiveHost(context.world);
     const activeSession = getActiveSession(context.world);
-    const archiveKey = activeHost.id === 'node14' && activeSession.privilege === 'root' && activeHost.filesystem['/root/.ssh/archive.key'];
+    const archiveKey = activeHost.id === 'node14'
+      && activeSession.privilege === 'root'
+      && accessPath(context.world, activeSession.id, '/root/.ssh/archive.key', ['read']).status === 'ok';
     const nextWorld = archiveKey && !context.world.credentials['archive-root'].discovered ? updateCredential(context.world, 'archive-root') : context.world;
     const discovered = Object.values(nextWorld.credentials).filter((credential) => credential.discovered);
     return { world: nextWorld, lines: discovered.length ? discovered.map((credential) => line(`${credential.id} ${credentialUser(credential)}@${credential.hostId}`)) : [line('keys: no discovered simulated keys', 'muted')] };
@@ -129,23 +131,58 @@ const addRoute = (world: SimulationWorld, supplied: string | undefined, command:
 const tunnel: CommandHandler = { name: 'tunnel', aliases: [], usage: 'tunnel [subnet]', summary: 'Add a simulated pivot route.', execute: (args, context) => addRoute(context.world, args[0], 'tunnel') };
 const proxy: CommandHandler = { name: 'proxy', aliases: [], usage: 'proxy [subnet]', summary: 'Add a simulated proxy route.', execute: (args, context) => addRoute(context.world, args[0], 'proxy') };
 
-type VirtualLocation = { host: SimHost; path: string; exportDestination: boolean };
+type VirtualLocation = {
+  host: SimHost;
+  path: string;
+  sessionId?: string;
+  exportDestination: boolean;
+  directoryHint: boolean;
+};
+
+const sessionForHost = (world: SimulationWorld, hostId: string): string | undefined => {
+  const active = world.sessions[world.activeSessionId];
+  if (active?.hostId === hostId) return active.id;
+  return [...world.sessionOrder].reverse().find((sessionId) => world.sessions[sessionId]?.hostId === hostId);
+};
 
 const parseLocation = (world: SimulationWorld, supplied: string): VirtualLocation | undefined => {
   const separator = supplied.indexOf(':');
   if (separator < 0) {
     const session = getActiveSession(world);
-    return { host: getActiveHost(world), path: resolvePath(session.cwd, supplied), exportDestination: false };
+    return {
+      host: getActiveHost(world),
+      path: resolvePath(session.cwd, supplied),
+      sessionId: session.id,
+      exportDestination: false,
+      directoryHint: supplied.endsWith('/'),
+    };
   }
   const rawHost = supplied.slice(0, separator);
-  const path = supplied.slice(separator + 1);
-  if (rawHost === 'localhost') return { host: getActiveHost(world), path, exportDestination: path.startsWith('/exports/') };
+  const suppliedPath = supplied.slice(separator + 1);
+  if (rawHost === 'localhost') {
+    const session = getActiveSession(world);
+    const path = resolvePath(session.cwd, suppliedPath);
+    return {
+      host: getActiveHost(world),
+      path,
+      sessionId: session.id,
+      exportDestination: path === '/exports' || path.startsWith('/exports/'),
+      directoryHint: suppliedPath.endsWith('/'),
+    };
+  }
   const { target } = parseRemote(rawHost);
   const host = findSimHost(world, target);
-  return host ? { host, path: resolvePath('/', path), exportDestination: false } : undefined;
+  return host ? {
+    host,
+    path: resolvePath('/', suppliedPath),
+    sessionId: sessionForHost(world, host.id),
+    exportDestination: false,
+    directoryHint: suppliedPath.endsWith('/'),
+  } : undefined;
 };
 
 const baseName = (path: string) => path.slice(path.lastIndexOf('/') + 1);
+const parentOf = (path: string) => path === '/' ? '/' : path.slice(0, path.lastIndexOf('/')) || '/';
 
 const scp: CommandHandler = {
   name: 'scp', aliases: [], usage: 'scp <source> <destination>', summary: 'Copy between virtual filesystems.',
@@ -155,13 +192,53 @@ const scp: CommandHandler = {
     const source = parseLocation(context.world, sourceArgument);
     const destination = parseLocation(context.world, destinationArgument);
     if (!source || !destination) return { world: context.world, lines: [line('scp: host unreachable', 'danger')] };
-    const entry = source.host.filesystem[source.path];
-    if (!entry || entry.kind !== 'file') return { world: context.world, lines: [line(`scp: ${source.path}: No such file or directory`, 'danger')] };
+    if (!source.sessionId) {
+      return { world: context.world, lines: [line(`scp: ${source.host.hostname}: Permission denied`, 'danger')] };
+    }
+    if (!destination.sessionId) {
+      return { world: context.world, lines: [line(`scp: ${destination.host.hostname}: Permission denied`, 'danger')] };
+    }
+
+    const sourceAccess = accessPath(context.world, source.sessionId, source.path, ['read']);
+    if (sourceAccess.status === 'missing' || sourceAccess.entry?.kind !== 'file') {
+      return { world: context.world, lines: [line(`scp: ${source.path}: No such file or directory`, 'danger')] };
+    }
+    if (sourceAccess.status !== 'ok') {
+      return { world: context.world, lines: [line(`scp: ${source.path}: Permission denied`, 'danger')] };
+    }
+    const entry = sourceAccess.entry;
+
+    const destinationEntry = destination.host.filesystem[destination.path];
+    const destinationIsDirectory = destinationEntry?.kind === 'directory' || destination.directoryHint;
+    const destinationPath = destinationIsDirectory
+      ? resolvePath(destination.path, baseName(source.path))
+      : destination.path;
+    const destinationParent = parentOf(destinationPath);
+    const parentAccess = accessPath(context.world, destination.sessionId, destinationParent, ['write', 'execute']);
+    if (parentAccess.status === 'missing') {
+      return { world: context.world, lines: [line(`scp: ${destinationParent}: No such file or directory`, 'danger')] };
+    }
+    if (parentAccess.status !== 'ok') {
+      return { world: context.world, lines: [line(`scp: ${destinationParent}: Permission denied`, 'danger')] };
+    }
+    const existingDestination = destination.host.filesystem[destinationPath];
+    const destinationSession = context.world.sessions[destination.sessionId];
+    if (existingDestination && (!canWrite(existingDestination, destinationSession)
+      || accessPath(context.world, destination.sessionId, destinationPath).status !== 'ok')) {
+      return { world: context.world, lines: [line(`scp: ${destinationPath}: Permission denied`, 'danger')] };
+    }
+
     if (destination.exportDestination) {
-      const evidence = context.world.evidence.includes('objective-exported') ? context.world.evidence : [...context.world.evidence, 'objective-exported'];
+      const activeSession = context.world.sessions[context.world.activeSessionId];
+      const exportsObjective = source.host.id === 'archive90'
+        && source.path === '/srv/archive/objective.enc'
+        && source.sessionId === activeSession?.id
+        && activeSession.hostId === 'archive90';
+      const evidence = exportsObjective && !context.world.evidence.includes('objective-exported')
+        ? [...context.world.evidence, 'objective-exported']
+        : context.world.evidence;
       return { world: { ...context.world, evidence }, lines: [line(`scp: simulated export recorded for ${baseName(source.path)}`, 'success')] };
     }
-    const destinationPath = destination.path.endsWith('/') ? `${destination.path}${baseName(source.path)}` : destination.path;
     const copied: VirtualEntry = { ...entry, path: destinationPath };
     const nextHost = { ...destination.host, filesystem: { ...destination.host.filesystem, [destinationPath]: copied } };
     return { world: { ...context.world, hosts: { ...context.world.hosts, [destination.host.id]: nextHost } }, lines: [line(`scp: copied ${source.path} to ${destination.host.hostname}:${destinationPath}`, 'success')] };

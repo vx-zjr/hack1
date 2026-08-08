@@ -29,6 +29,7 @@ function LocalClock() {
 export default function CommandDeckPage() {
   const { world, activePanel, submitCommand, selectSession, setPanel, setSetting, resetWorld } = useSimulationStore();
   const [command, setCommand] = useState('');
+  const [controlArmed, setControlArmed] = useState(false);
   const [modalPanels, setModalPanels] = useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 900px)').matches);
   const deckRef = useRef<HTMLElement>(null);
   const panelTriggerRef = useRef<HTMLElement | null>(null);
@@ -204,11 +205,13 @@ export default function CommandDeckPage() {
               onSubmit={handleSubmit}
               history={world.history}
               disabled={false}
+              controlArmed={controlArmed}
+              onControlArmedChange={setControlArmed}
             />
             <span className="command-prompt-caret" aria-hidden="true" />
           </div>
 
-          <MobileKeyRow prompt={promptRef} />
+          <MobileKeyRow prompt={promptRef} ctrlArmed={controlArmed} />
 
           <footer className="terminal-workspace__footer">
             <span><kbd>↑</kbd><kbd>↓</kbd> HISTORY</span>

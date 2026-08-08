@@ -5,6 +5,7 @@ import { shellCommands } from './shell';
 import { sshCommands } from './ssh';
 import { createCommandRegistry } from '../engine/commandRegistry';
 import { executeCommand } from '../engine/executeCommand';
+import { missionDefinitions } from '../missions/definitions';
 import type { SimulationWorld } from '../types';
 import { createInitialWorld } from '../world/createInitialWorld';
 
@@ -33,6 +34,17 @@ describe('simulated network and SSH commands', () => {
     expect(connected.sessions[connected.activeSessionId]).toMatchObject({
       id: 'ssh-node14-1', hostId: 'node14', username: 'ops', cwd: '/root', privilege: 'user',
     });
+  });
+
+  it('normalizes the advertised ops-alpha credential to the canonical ops session identity', () => {
+    const discovered = run('scan', createInitialWorld()).world;
+    discovered.credentials['ops-alpha'].discovered = true;
+
+    const connected = run('ssh ops-alpha@node14', discovered).world;
+    const session = connected.sessions[connected.activeSessionId];
+
+    expect(session).toMatchObject({ hostId: 'node14', username: 'ops' });
+    expect(missionDefinitions.foothold.objectives[0].isComplete(connected)).toBe(true);
   });
 
   it('reports only literal discovered topology through the real registry', () => {
@@ -97,12 +109,64 @@ describe('simulated network and SSH commands', () => {
   it('copies simulated files between simulated host filesystems and records proxy routes', () => {
     const scanned = run('scan', createInitialWorld()).world;
     const routed = run('proxy 10.0.16.0/24', scanned).world;
-    const copied = run('scp node14:/srv/archive/manifest.db gateway:/tmp/manifest.copy', routed).world;
+    const unauthorized = run('scp node14:/srv/archive/manifest.db gateway:/tmp/manifest.copy', routed);
+    expect(text(unauthorized)).toContain('Permission denied');
+    expect(unauthorized.world.hosts.gateway.filesystem['/tmp/manifest.copy']).toBeUndefined();
+
+    routed.credentials['ops-alpha'].discovered = true;
+    const connected = run('ssh ops@node14', routed).world;
+    const copied = run('scp node14:/srv/archive/manifest.db gateway:/tmp/manifest.copy', connected).world;
 
     expect(copied.routes).toContain('10.0.16.0/24');
     expect(copied.hosts.gateway.filesystem['/tmp/manifest.copy']).toMatchObject({
       content: 'archive manifest\n', owner: 'root',
     });
+  });
+
+  it('enforces SCP source reads and destination parent permissions', () => {
+    const initial = createInitialWorld();
+    const protectedSource = run('scp /etc/shadow gateway:/tmp/shadow.copy', initial);
+    expect(text(protectedSource)).toContain('Permission denied');
+    expect(protectedSource.world.hosts.gateway.filesystem['/tmp/shadow.copy']).toBeUndefined();
+
+    const scanned = run('scan', initial).world;
+    scanned.credentials['ops-alpha'].discovered = true;
+    const connected = run('ssh ops@node14', scanned).world;
+    const protectedDestination = run('scp /srv/archive/manifest.db node14:/root/manifest.copy', connected);
+    expect(text(protectedDestination)).toContain('Permission denied');
+    expect(protectedDestination.world.hosts.node14.filesystem['/root/manifest.copy']).toBeUndefined();
+  });
+
+  it('records export evidence only for the readable archive objective from the active archive session', () => {
+    const routed = run('tunnel 10.0.16.0/24', createInitialWorld()).world;
+    const discovered = run('scan 10.0.16.0/24', routed).world;
+    discovered.credentials['archive-root'].discovered = true;
+    const archive = run('ssh root@archive90', discovered).world;
+    archive.hosts.archive90.filesystem['/srv/archive/manifest.db'] = {
+      path: '/srv/archive/manifest.db', kind: 'file', owner: 'root', mode: '-rw-r--r--', content: 'lookalike',
+    };
+
+    const wrongSource = run('scp /srv/archive/manifest.db localhost:/exports/', archive);
+    expect(wrongSource.world.evidence).not.toContain('objective-exported');
+
+    const invalidDestination = structuredClone(archive);
+    invalidDestination.hosts.archive90.filesystem['/exports'].mode = '----------';
+    const blocked = run('scp /srv/archive/objective.enc localhost:/exports/', invalidDestination);
+    expect(text(blocked)).toContain('Permission denied');
+    expect(blocked.world.evidence).not.toContain('objective-exported');
+
+    const exported = run('scp /srv/archive/objective.enc localhost:/exports/', archive);
+    expect(exported.world.evidence).toContain('objective-exported');
+  });
+
+  it('starts remote sessions in materialized directories that can be listed from root', () => {
+    const discovered = run('scan', createInitialWorld()).world;
+    discovered.credentials['ops-alpha'].discovered = true;
+    const connected = run('ssh ops@node14', discovered).world;
+
+    expect(text(run('pwd', connected))).toContain('/root');
+    expect(text(run('ls /root', connected))).not.toContain('No such file or directory');
+    expect(text(run('ls /', connected))).toContain('srv');
   });
 
   it('refuses direct pivot-host scans until its simulated subnet is routed', () => {

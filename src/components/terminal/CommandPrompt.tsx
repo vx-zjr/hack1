@@ -15,6 +15,8 @@ export type CommandPromptProps = {
   onSubmit: (value: string) => void;
   history: string[];
   disabled: boolean;
+  controlArmed: boolean;
+  onControlArmedChange: (armed: boolean) => void;
 };
 
 export type CommandPromptController = {
@@ -24,10 +26,11 @@ export type CommandPromptController = {
   historyDown: () => void;
   insertText: (text: string) => void;
   escape: () => void;
+  toggleControl: () => void;
 };
 
 export const CommandPrompt = forwardRef<CommandPromptController, CommandPromptProps>(function CommandPrompt(
-  { value, onChange, onSubmit, history, disabled },
+  { value, onChange, onSubmit, history, disabled, controlArmed, onControlArmedChange },
   controllerRef,
 ) {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -95,6 +98,7 @@ export const CommandPrompt = forwardRef<CommandPromptController, CommandPromptPr
   };
 
   const escapePrompt = () => {
+    onControlArmedChange(false);
     setHistoryIndex(null);
     draftRef.current = '';
     onChange('');
@@ -105,24 +109,43 @@ export const CommandPrompt = forwardRef<CommandPromptController, CommandPromptPr
   useImperativeHandle(controllerRef, () => ({
     focus: () => inputRef.current?.focus({ preventScroll: true }),
     complete: () => {
+      onControlArmedChange(false);
       const completed = completeCommand();
       inputRef.current?.focus({ preventScroll: true });
       return completed;
     },
     historyUp: () => {
+      onControlArmedChange(false);
       selectHistory(-1);
       inputRef.current?.focus({ preventScroll: true });
     },
     historyDown: () => {
+      onControlArmedChange(false);
       selectHistory(1);
       inputRef.current?.focus({ preventScroll: true });
     },
-    insertText,
+    insertText: (text) => {
+      onControlArmedChange(false);
+      insertText(text);
+    },
     escape: escapePrompt,
+    toggleControl: () => {
+      onControlArmedChange(!controlArmed);
+      inputRef.current?.focus({ preventScroll: true });
+    },
   }));
 
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.nativeEvent.isComposing) return;
+
+    if (controlArmed) {
+      onControlArmedChange(false);
+      if (event.key.toLowerCase() === 'c') {
+        event.preventDefault();
+        escapePrompt();
+        return;
+      }
+    }
 
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault();

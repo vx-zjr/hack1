@@ -1,5 +1,5 @@
 import type { CommandHandler, CommandResult, SimulationWorld, VirtualEntry } from '../types';
-import { canRead, readEntry, resolvePath } from '../world/filesystem';
+import { accessPath, readEntry, resolvePath } from '../world/filesystem';
 import { getActiveHost, getActiveSession } from '../world/worldQueries';
 
 const line = (text: string, tone: CommandResult['lines'][number]['tone'] = 'normal') => ({ text, tone });
@@ -14,7 +14,9 @@ const virtualFile = (command: string, world: SimulationWorld, suppliedPath: stri
   if (!suppliedPath) return { failure: line(`${command}: missing file operand`, 'danger') };
   if (!entry) return { failure: line(`${command}: ${path}: No such file or directory`, 'danger') };
   if (entry.kind !== 'file') return { failure: line(`${command}: ${path}: Not a file`, 'danger') };
-  if (!canRead(entry, session)) return { failure: line(`${command}: ${path}: Permission denied`, 'danger') };
+  if (accessPath(world, session.id, path, ['read']).status !== 'ok') {
+    return { failure: line(`${command}: ${path}: Permission denied`, 'danger') };
+  }
   return { path, entry };
 };
 

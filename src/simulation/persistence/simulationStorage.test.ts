@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { SimulationWorld } from '../types';
 import { createInitialWorld } from '../world/createInitialWorld';
 import { hydrateSimulation, serializeSimulation } from './simulationStorage';
 
@@ -21,7 +22,12 @@ describe('simulation storage', () => {
     world.sessionOrder = ['local', 'ops'];
     world.activeSessionId = 'ops';
     world.nextSessionSequence = 9;
-    world.missions.recon = { ...world.missions.recon, status: 'complete', objectiveIndex: 2, completedObjectives: ['scan'] };
+    world.missions.recon = {
+      ...world.missions.recon,
+      status: 'complete',
+      objectiveIndex: 2,
+      completedObjectives: ['discover-node14', 'discover-node14-ssh'],
+    };
     world.settings.sound = false;
     world.pendingChoice = { kind: 'host', options: ['node14'], username: 'ops-alpha' };
 
@@ -38,7 +44,11 @@ describe('simulation storage', () => {
       pendingChoice: { kind: 'host', options: ['node14'], username: 'ops-alpha' },
     });
     expect(result.world.sessions.ops.username).toBe('ops-alpha');
-    expect(result.world.missions.recon).toMatchObject({ status: 'complete', objectiveIndex: 2, completedObjectives: ['scan'] });
+    expect(result.world.missions.recon).toMatchObject({
+      status: 'complete',
+      objectiveIndex: 2,
+      completedObjectives: ['discover-node14', 'discover-node14-ssh'],
+    });
   });
 
   it('backs up malformed JSON and starts from a fresh world', () => {
@@ -133,5 +143,46 @@ describe('simulation storage', () => {
 
     expect(result.world).toEqual(createInitialWorld(1337));
     expect(result.backupRaw).toBe(raw);
+  });
+
+  it.each<[string, (world: SimulationWorld) => void]>([
+    ['an active session whose host is missing', (world) => { world.sessions.local.hostId = 'missing'; }],
+    ['a missing tutorial host', (world) => { delete world.hosts.node14; }],
+    ['duplicate transcript IDs', (world) => {
+      world.transcript = [
+        { id: 'line-1', text: 'one', tone: 'normal', timestamp: 1 },
+        { id: 'line-1', text: 'two', tone: 'normal', timestamp: 2 },
+      ];
+      world.nextLineSequence = 2;
+    }],
+    ['duplicate session-order entries', (world) => { world.sessionOrder.push('local'); }],
+    ['a session omitted from session order', (world) => {
+      world.sessions.ops = {
+        id: 'ops', hostId: 'node14', username: 'ops', cwd: '/root', privilege: 'user', connectedAt: 1,
+      };
+    }],
+    ['a host map key and record ID mismatch', (world) => { world.hosts.gateway.id = 'other'; }],
+    ['a credential map key and record ID mismatch', (world) => { world.credentials['ops-alpha'].id = 'other'; }],
+    ['a session map key and record ID mismatch', (world) => { world.sessions.local.id = 'other'; }],
+    ['a mission map key and record ID mismatch', (world) => { world.missions.recon.id = 'foothold'; }],
+    ['a credential that references a missing host', (world) => { world.credentials['ops-alpha'].hostId = 'missing'; }],
+    ['a session cwd that is not a directory', (world) => { world.sessions.local.cwd = '/etc/hosts'; }],
+    ['a filesystem key and entry path mismatch', (world) => { world.hosts.gateway.filesystem['/etc/hosts'].path = '/etc/aliases'; }],
+    ['a filesystem entry with a missing ancestor', (world) => { delete world.hosts.gateway.filesystem['/etc']; }],
+    ['an out-of-bounds mission objective index', (world) => { world.missions.recon.objectiveIndex = 3; }],
+    ['a mission with inconsistent completed objective IDs', (world) => {
+      world.missions.recon.objectiveIndex = 1;
+      world.missions.recon.completedObjectives = ['discover-node14-ssh'];
+    }],
+  ])('recovers safely from shape-valid stored data with %s', (_label, mutate) => {
+    const malformed = createInitialWorld();
+    mutate(malformed);
+    const raw = JSON.stringify(malformed);
+
+    let result: ReturnType<typeof hydrateSimulation> | undefined;
+    expect(() => { result = hydrateSimulation(raw); }).not.toThrow();
+    expect(result?.world).toEqual(createInitialWorld(1337));
+    expect(result?.backupRaw).toBe(raw);
+    expect(result?.warning).toMatch(/validation/i);
   });
 });

@@ -1,4 +1,4 @@
-import type { SimSession, SimulationWorld, VirtualEntry } from '../types';
+import type { SimHost, SimSession, SimulationWorld, VirtualEntry } from '../types';
 import { getHostForSession, getSession } from './worldQueries';
 
 export const resolvePath = (cwd: string, input: string): string => {
@@ -47,17 +47,57 @@ export const canRead = (entry: VirtualEntry, session: SimSession): boolean => mo
 export const canWrite = (entry: VirtualEntry, session: SimSession): boolean => modeBit(entry, session, 'write');
 export const canExecute = (entry: VirtualEntry, session: SimSession): boolean => modeBit(entry, session, 'execute');
 
-/** Checks execute permission for every existing virtual directory between / and a path. */
-export const canTraversePath = (world: SimulationWorld, sessionId: string, path: string): boolean => {
-  const session = getSession(world, sessionId);
-  const host = getHostForSession(world, sessionId);
-  if (!session || !host) return false;
-  const segments = resolvePath(session.cwd, path).split('/').filter(Boolean);
+type PathPermission = 'read' | 'write' | 'execute';
+
+export type VirtualPathAccess = {
+  path: string;
+  status: 'ok' | 'missing' | 'denied';
+  entry?: VirtualEntry;
+  session?: SimSession;
+  host?: SimHost;
+};
+
+const ancestorPaths = (path: string): string[] => {
+  if (path === '/') return [];
+  const segments = path.split('/').filter(Boolean);
+  const ancestors = ['/'];
   let current = '';
   for (const segment of segments.slice(0, -1)) {
     current += `/${segment}`;
-    const entry = host.filesystem[current];
-    if (entry && (entry.kind !== 'directory' || !canExecute(entry, session))) return false;
+    ancestors.push(current);
   }
-  return true;
+  return ancestors;
+};
+
+/** Resolves one path through an authorized session and enforces traversal plus target permissions. */
+export const accessPath = (
+  world: SimulationWorld,
+  sessionId: string,
+  suppliedPath: string,
+  permissions: PathPermission[] = [],
+): VirtualPathAccess => {
+  const session = getSession(world, sessionId);
+  const host = getHostForSession(world, sessionId);
+  const path = resolvePath(session?.cwd || '/', suppliedPath);
+  if (!session || !host) return { path, status: 'denied' };
+
+  const entry = host.filesystem[path];
+  if (!entry) return { path, status: 'missing', session, host };
+  for (const ancestorPath of ancestorPaths(path)) {
+    const ancestor = host.filesystem[ancestorPath];
+    if (!ancestor || ancestor.kind !== 'directory') return { path, status: 'missing', entry, session, host };
+    if (!canExecute(ancestor, session)) return { path, status: 'denied', entry, session, host };
+  }
+
+  const allowed = permissions.every((permission) => {
+    if (permission === 'read') return canRead(entry, session);
+    if (permission === 'write') return canWrite(entry, session);
+    return canExecute(entry, session);
+  });
+  return { path, status: allowed ? 'ok' : 'denied', entry, session, host };
+};
+
+/** Checks execute permission for every virtual directory between / and a path. */
+export const canTraversePath = (world: SimulationWorld, sessionId: string, path: string): boolean => {
+  return accessPath(world, sessionId, path).status === 'ok';
 };

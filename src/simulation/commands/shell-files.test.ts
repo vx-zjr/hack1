@@ -132,4 +132,50 @@ describe('shell and file commands', () => {
     expect(text(after)).toContain('Permission denied');
     expect(text(after)).not.toContain('/tmp/blocked/open/secret');
   });
+
+  it('refuses shell reads and listings through a non-executable ancestor', () => {
+    const world = createInitialWorld();
+    world.sessions.local = { ...world.sessions.local, username: 'analyst', privilege: 'user' };
+    world.hosts.gateway.filesystem['/tmp/blocked'] = {
+      path: '/tmp/blocked', kind: 'directory', owner: 'root', mode: 'drwxr--r--',
+    };
+    world.hosts.gateway.filesystem['/tmp/blocked/open'] = {
+      path: '/tmp/blocked/open', kind: 'directory', owner: 'root', mode: 'drwxr-xr-x',
+    };
+    world.hosts.gateway.filesystem['/tmp/blocked/open/secret'] = {
+      path: '/tmp/blocked/open/secret', kind: 'file', owner: 'root', mode: '-rw-r--r--', content: 'classified',
+    };
+
+    for (const command of ['cat /tmp/blocked/open/secret', 'ls /tmp/blocked/open', 'cd /tmp/blocked/open']) {
+      const result = run(command, structuredClone(world));
+      expect(text(result), command).toContain('Permission denied');
+      expect(text(result), command).not.toContain('classified');
+    }
+  });
+
+  it('does not let find from root reveal descendants of a non-executable directory', () => {
+    const world = createInitialWorld();
+    world.sessions.local = { ...world.sessions.local, username: 'analyst', privilege: 'user' };
+    world.hosts.gateway.filesystem['/tmp/blocked'] = {
+      path: '/tmp/blocked', kind: 'directory', owner: 'root', mode: 'drwxr--r--',
+    };
+    world.hosts.gateway.filesystem['/tmp/blocked/hidden'] = {
+      path: '/tmp/blocked/hidden', kind: 'file', owner: 'root', mode: '-rw-r--r--', content: 'classified',
+    };
+
+    expect(text(run('find / -name hidden', world))).not.toContain('/tmp/blocked/hidden');
+  });
+
+  it('requires execute as well as write permission on a copy destination directory', () => {
+    const world = createInitialWorld();
+    world.sessions.local = { ...world.sessions.local, username: 'analyst', privilege: 'user' };
+    world.hosts.gateway.filesystem['/tmp/drop'] = {
+      path: '/tmp/drop', kind: 'directory', owner: 'root', mode: 'drwx-w--w-',
+    };
+
+    const result = run('cp /etc/hosts /tmp/drop/hosts', world);
+
+    expect(text(result)).toContain('Permission denied');
+    expect(result.world.hosts.gateway.filesystem['/tmp/drop/hosts']).toBeUndefined();
+  });
 });

@@ -1,8 +1,9 @@
-import { useState, type RefObject } from 'react';
+import type { RefObject } from 'react';
 import type { CommandPromptController } from './CommandPrompt';
 
 type MobileKeyRowProps = {
   prompt: RefObject<CommandPromptController | null>;
+  ctrlArmed: boolean;
 };
 
 type PromptKey = {
@@ -20,14 +21,11 @@ const PROMPT_KEYS: PromptKey[] = [
   { label: '~/', text: '~/', action: (prompt) => prompt.insertText('~/') },
 ];
 
-export function MobileKeyRow({ prompt }: MobileKeyRowProps) {
-  const [ctrlArmed, setCtrlArmed] = useState(false);
-
+export function MobileKeyRow({ prompt, ctrlArmed }: MobileKeyRowProps) {
   const invoke = (action: PromptKey['action']) => {
     const controller = prompt.current;
     if (controller === null) return;
     action(controller);
-    setCtrlArmed(false);
   };
 
   return (
@@ -40,10 +38,7 @@ export function MobileKeyRow({ prompt }: MobileKeyRowProps) {
         className={ctrlArmed ? 'is-armed' : undefined}
         aria-label="Ctrl"
         aria-pressed={ctrlArmed}
-        onClick={() => {
-          setCtrlArmed((armed) => !armed);
-          prompt.current?.focus();
-        }}
+        onClick={() => prompt.current?.toggleControl()}
       >
         CTRL
       </button>

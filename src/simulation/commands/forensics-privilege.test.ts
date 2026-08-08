@@ -110,6 +110,12 @@ describe('simulated forensic and privilege commands', () => {
   it('does not grant manifest evidence for a copied lookalike path on another host', () => {
     const world = createInitialWorld();
     const manifest = world.hosts.node14.filesystem['/srv/archive/manifest.db'];
+    world.hosts.gateway.filesystem['/srv'] = {
+      path: '/srv', kind: 'directory', owner: 'root', mode: 'drwxr-xr-x',
+    };
+    world.hosts.gateway.filesystem['/srv/archive'] = {
+      path: '/srv/archive', kind: 'directory', owner: 'root', mode: 'drwxr-xr-x',
+    };
     world.hosts.gateway.filesystem['/srv/archive/manifest.db'] = { ...manifest };
 
     const result = run('hash /srv/archive/manifest.db', world);
@@ -140,6 +146,19 @@ describe('simulated forensic and privilege commands', () => {
       const result = run(command, world);
       expect(text(result)).toContain(expected);
       expect(result.world.evidence).toEqual(world.evidence);
+    }
+  });
+
+  it('refuses forensic file access through a non-executable virtual ancestor', () => {
+    const world = worldOnNode14AsOps();
+    world.hosts.node14.filesystem['/srv/archive'] = {
+      path: '/srv/archive', kind: 'directory', owner: 'root', mode: 'drwx------',
+    };
+
+    for (const command of ['hash /srv/archive/manifest.db', 'strings /srv/archive/manifest.db']) {
+      const result = run(command, structuredClone(world));
+      expect(text(result), command).toContain('Permission denied');
+      expect(result.world.evidence, command).not.toContain('manifest-hash');
     }
   });
 });

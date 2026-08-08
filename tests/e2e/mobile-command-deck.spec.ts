@@ -69,13 +69,16 @@ test('provides prompt actions, completion, history, Ctrl one-shot behavior, and 
   await expect(input).toBeFocused();
   await expect(input).toBeInViewport();
 
-  await input.fill('echo ');
+  await input.fill('pending command');
   await keyRow.getByRole('button', { name: 'Ctrl', exact: true }).click();
   await expect(keyRow.getByRole('button', { name: 'Ctrl', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await keyRow.getByRole('button', { name: '|', exact: true }).click();
-  await expect(input).toHaveValue('echo |');
+  await input.press('c');
+  await expect(input).toHaveValue('');
   await expect(keyRow.getByRole('button', { name: 'Ctrl', exact: true })).toHaveAttribute('aria-pressed', 'false');
   await expect(input).toBeFocused();
+  await input.fill('echo ');
+  await keyRow.getByRole('button', { name: '|', exact: true }).click();
+  await expect(input).toHaveValue('echo |');
   await keyRow.getByRole('button', { name: '~/', exact: true }).click();
   await expect(input).toHaveValue('echo |~/');
   await expect(input).toBeFocused();

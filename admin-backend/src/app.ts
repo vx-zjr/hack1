@@ -3,6 +3,9 @@ import cookie from '@fastify/cookie';
 import multipart from '@fastify/multipart';
 import type { AppConfig, DatabasePort } from './types.js';
 import { seedUsers } from './db/seed.js';
+import { registerAuthDecorations } from './auth/authPlugin.js';
+import { registerAuthRoutes } from './routes/authRoutes.js';
+import { registerUserRoutes } from './routes/userRoutes.js';
 
 export interface AppDependencies {
   config: AppConfig;
@@ -14,7 +17,10 @@ export const buildApp = async ({ config, db }: AppDependencies): Promise<Fastify
   await app.register(cookie, { hook: 'onRequest' });
   await app.register(multipart, { limits: { fileSize: config.maxImageBytes, files: 1, fields: 4 } });
   seedUsers(db, config);
+  registerAuthDecorations(app, db.raw);
   app.get('/health', async () => ({ status: 'ok', storage: 'ready' }));
+  registerAuthRoutes(app, db.raw, config);
+  registerUserRoutes(app, db.raw);
   app.addHook('onClose', async () => db.close());
   return app;
 };

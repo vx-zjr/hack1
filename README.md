@@ -65,3 +65,35 @@ The application uses operating-system font stacks and bundles its visual assets,
 ## Safety boundary
 
 SEK//OS is a harmless interface simulation, not a shell or security tool. Linux-like commands operate only on immutable simulation snapshots and committed local state transactions. The Electron preload exposes only narrow window controls; simulation commands cannot access Node process APIs, the filesystem, real networking, native SSH, or operating-system execution.
+
+## Admin backend and management web
+
+The repository also includes a self-hosted management service for small text/image resources:
+
+- `admin-backend/` — Fastify + TypeScript API with Node 24 SQLite, session auth, role checks, upload validation, downloads, and audit logs.
+- `admin-web/` — React/Vite management web with viewer catalog and admin pages for users, resources, and audits.
+- `docker-compose.yml` — Linux deployment with a non-root API container, Nginx SPA, and persistent named volumes.
+
+### Docker quick start
+
+```powershell
+Copy-Item .env.example .env
+# Edit .env and replace ADMIN_PASSWORD before starting.
+docker compose up --build -d
+```
+
+Open `http://localhost:51960/`. The seeded viewer account is `test / 123`; the administrator uses `ADMIN_USERNAME` and `ADMIN_PASSWORD` from `.env`.
+
+Check readiness with `curl http://localhost:51960/health`. Stop the stack with `docker compose down`; named volumes remain in place. To back up data, stop the stack and copy the `sek_admin_db` and `sek_admin_uploads` volumes with `docker run --rm -v <volume>:/source -v "$PWD/backups":/backup alpine tar czf /backup/<name>.tgz -C /source .`.
+
+### Local development
+
+```powershell
+npm install --prefix admin-backend
+npm install --prefix admin-web
+$env:ADMIN_PASSWORD='admin-secret'
+npm run admin:api
+npm run admin:web
+```
+
+The API defaults to port `8080`; the React admin web defaults to `51960` and expects the API to be available through the same origin in Docker. Backend tests use `npm run admin:api:test`, UI tests use `npm run admin:test`, and both apps can be built with `npm run admin:build`.

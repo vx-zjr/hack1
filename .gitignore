@@ -12,3 +12,6 @@ visual-report.json
 .env
 .env.*
 !.env.example
+admin-backend/data/
+admin-backend/dist/
+admin-web/dist/

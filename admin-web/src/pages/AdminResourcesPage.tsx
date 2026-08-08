@@ -1,0 +1,11 @@
+import { useEffect, useState } from 'react';
+import { apiFetch, type Resource } from '../api/client';
+
+export const AdminResourcesPage = () => {
+  const [resources, setResources] = useState<Resource[]>([]); const [title, setTitle] = useState(''); const [body, setBody] = useState(''); const [image, setImage] = useState<File | null>(null); const [error, setError] = useState('');
+  const load = async () => { try { setResources((await apiFetch<{ resources: Resource[] }>('/api/resources?status=draft')).resources); } catch (cause) { setError(cause instanceof Error ? cause.message : '加载失败'); } };
+  useEffect(() => { void load(); }, []);
+  const upload = async (event: React.FormEvent) => { event.preventDefault(); const form = new FormData(); form.append('title', title); form.append('body', body); if (image) form.append('image', image); try { await apiFetch('/api/resources', { method: 'POST', body: form }); setTitle(''); setBody(''); setImage(null); await load(); } catch (cause) { setError(cause instanceof Error ? cause.message : '上传失败'); } };
+  const action = async (id: string, name: 'publish' | 'archive') => { try { await apiFetch(`/api/resources/${id}/${name}`, { method: 'POST', body: JSON.stringify({}) }); await load(); } catch (cause) { setError(cause instanceof Error ? cause.message : '操作失败'); } };
+  return <section><div className="section-heading"><div><h2>资源管理</h2><p className="muted">上传少量文字和图片，校验后发布给 viewer。</p></div></div>{error && <p className="error">{error}</p>}<form className="resource-form" onSubmit={upload}><label>标题<input value={title} onChange={(event) => setTitle(event.target.value)} required /></label><label>正文<textarea value={body} onChange={(event) => setBody(event.target.value)} rows={4} placeholder="可选；没有图片时必填" /></label><label>图片<input type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => setImage(event.target.files?.[0] ?? null)} /></label><button className="primary" type="submit">上传草稿</button></form><div className="resource-list">{resources.map((resource) => <article className="resource-row" key={resource.id}><div><strong>{resource.title}</strong><p>{resource.body}</p></div><div className="row-actions"><button onClick={() => void action(resource.id, 'publish')}>发布</button><button onClick={() => void action(resource.id, 'archive')}>归档</button></div></article>)}</div></section>;
+};

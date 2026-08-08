@@ -1,16 +1,27 @@
 {
   "name": "sek-internal-edition",
   "version": "1.0.0",
-  "description": "Pure frontend SEK internal UI demo built with Electron, Vite, React, Three.js, and Tailwind CSS.",
+  "description": "Local-only Phosphor Tactical command-deck simulation built with Electron, Vite, React, Three.js, and Tailwind CSS.",
   "type": "module",
   "main": "dist-electron/main.js",
   "scripts": {
     "dev": "concurrently -k -n VITE,TSC,ELECTRON -c green,cyan,magenta \"vite --host 127.0.0.1\" \"tsc -p tsconfig.node.json --watch --preserveWatchOutput\" \"wait-on tcp:5173 dist-electron/main.js && node scripts/start-electron.mjs\"",
+    "dev:web": "vite --host 127.0.0.1",
     "build": "tsc -p tsconfig.json && tsc -p tsconfig.node.json && vite build",
     "preview": "vite preview --host 127.0.0.1",
     "dist": "npm run build && electron-builder",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.node.json --noEmit",
-    "visual:smoke": "node scripts/visual-smoke.mjs"
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "test:watch": "vitest",
+    "visual:smoke": "playwright test tests/e2e/entry-flow.spec.ts tests/e2e/command-deck.spec.ts tests/e2e/mobile-command-deck.spec.ts tests/e2e/local-only.spec.ts",
+    "admin:api": "npm --prefix admin-backend run dev",
+    "admin:api:test": "npm --prefix admin-backend test",
+    "admin:api:typecheck": "npm --prefix admin-backend run typecheck",
+    "admin:web": "npm --prefix admin-web run dev",
+    "admin:test": "npm --prefix admin-web test",
+    "admin:build": "npm --prefix admin-backend run build && npm --prefix admin-web run build",
+    "admin:smoke": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/admin-smoke.ps1"
   },
   "build": {
     "appId": "local.sek.internal",
@@ -38,12 +49,13 @@
     "lucide-react": "^1.16.0",
     "react": "^19.2.6",
     "react-dom": "^19.2.6",
-    "recharts": "^3.8.1",
     "three": "^0.184.0",
     "zustand": "^5.0.13"
   },
   "devDependencies": {
     "@playwright/test": "^1.60.0",
+    "@testing-library/jest-dom": "^6.8.0",
+    "@testing-library/react": "^16.3.0",
     "@types/node": "^24.10.1",
     "@types/react": "^19.2.7",
     "@types/react-dom": "^19.2.3",
@@ -51,10 +63,12 @@
     "cross-env": "^10.1.0",
     "electron": "^42.1.0",
     "electron-builder": "^26.8.1",
+    "jsdom": "^26.1.0",
     "pngjs": "^7.0.0",
     "tailwindcss": "^4.3.0",
     "typescript": "^6.0.3",
     "vite": "^8.0.13",
+    "vitest": "^3.2.7",
     "wait-on": "^9.0.10"
   }
 }

@@ -1,0 +1,36 @@
+services:
+  api:
+    build:
+      context: ./admin-backend
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      SECURE_COOKIES: ${SECURE_COOKIES:-false}
+      DATA_DIR: /app/data
+      UPLOAD_DIR: /app/data/uploads
+      PORT: 8080
+    volumes:
+      - sek_admin_db:/app/data
+      - sek_admin_uploads:/app/data/uploads
+    expose:
+      - "8080"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+  web:
+    build:
+      context: ./admin-web
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "${WEB_PORT:-51960}:80"
+
+volumes:
+  sek_admin_db:
+  sek_admin_uploads:

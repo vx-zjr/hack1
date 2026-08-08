@@ -1,15 +1,42 @@
 import { Canvas, useFrame } from '@react-three/fiber';
 import { PerspectiveCamera } from '@react-three/drei';
-import { memo, useEffect, useMemo, useRef, type RefObject } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import * as THREE from 'three';
+import { getModelQuality, type ModelQuality } from './modelQuality';
 
-const NODE_COUNT = 48000;
 const HOLD_SECONDS = 3.0;
 const TRANSITION_SECONDS = 5.4;
 const FORM_COUNT = 35;
-const PALETTE = ['#3AFF7C', '#FFDC5A', '#6EC8FF', '#FF697E'] as const;
-const ZERO_POSITIONS = new Float32Array(NODE_COUNT * 3);
+const PALETTE = ['#FF3B5C', '#FF697E', '#D92B4A', '#FF7089'] as const;
 const TAU = Math.PI * 2;
+
+type SceneProfile = {
+  compact: boolean;
+  reducedMotion: boolean;
+  quality: ModelQuality;
+};
+
+type ModelSceneProps = {
+  reducedMotion?: boolean;
+  compact?: boolean;
+};
+
+function readSceneProfile({ reducedMotion: reducedMotionSetting, compact: compactSetting }: ModelSceneProps): SceneProfile {
+  const viewportWidth = typeof window === 'undefined' ? 1440 : window.innerWidth;
+  const compact = compactSetting ?? viewportWidth < 768;
+  const systemReducedMotion = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reducedMotion = Boolean(reducedMotionSetting || systemReducedMotion);
+  const qualityWidth = compact ? Math.min(viewportWidth, 767) : Math.max(viewportWidth, 768);
+  return {
+    compact,
+    reducedMotion,
+    quality: getModelQuality({
+      width: qualityWidth,
+      reducedMotion,
+      devicePixelRatio: typeof window === 'undefined' ? 1 : window.devicePixelRatio,
+    }),
+  };
+}
 
 type Point = [number, number, number];
 
@@ -26,6 +53,9 @@ type ModelStatus = {
   phase: 'hold' | 'scatter';
   name: string;
 };
+
+const formsByNodeCount = new Map<number, Map<number, ModelForm>>();
+const scattersByNodeCount = new Map<number, Map<number, Float32Array>>();
 
 const FORM_NAMES = [
   'FIREWALL POLYTOPE',
@@ -191,9 +221,9 @@ function glyphCells(text: string) {
   return { cells, width: offset, height: 5 };
 }
 
-function generateFormPositions(formIndex: number) {
+function generateFormPositions(formIndex: number, nodeCount: number) {
   const rand = mulberry32(0x5ec000 + formIndex * 977);
-  const out = new Float32Array(NODE_COUNT * 3);
+  const out = new Float32Array(nodeCount * 3);
   const edges = [
     [[-1, -1, -1], [1, -1, -1]],
     [[1, -1, -1], [1, 1, -1]],
@@ -213,7 +243,7 @@ function generateFormPositions(formIndex: number) {
   let ly = 0;
   let lz = 0;
 
-  for (let i = 0; i < NODE_COUNT; i += 1) {
+  for (let i = 0; i < nodeCount; i += 1) {
     const u = rand();
     const v = rand();
     const w = rand();
@@ -536,19 +566,28 @@ function generateFormPositions(formIndex: number) {
   return normalize(out);
 }
 
-function makeForms() {
-  return Array.from({ length: FORM_COUNT }, (_, index): ModelForm => ({
+function getForm(nodeCount: number, index: number): ModelForm {
+  let forms = formsByNodeCount.get(nodeCount);
+  if (forms === undefined) {
+    forms = new Map();
+    formsByNodeCount.set(nodeCount, forms);
+  }
+  const cached = forms.get(index);
+  if (cached !== undefined) return cached;
+  const form: ModelForm = {
     index,
     name: FORM_NAMES[index],
     color: PALETTE[(index * 5 + 1) % PALETTE.length],
-    positions: generateFormPositions(index),
-  }));
+    positions: generateFormPositions(index, nodeCount),
+  };
+  forms.set(index, form);
+  return form;
 }
 
-function makeScatter(seed: number) {
+function makeScatter(seed: number, nodeCount: number) {
   const rand = mulberry32(seed);
-  const out = new Float32Array(NODE_COUNT * 3);
-  for (let i = 0; i < NODE_COUNT; i += 1) {
+  const out = new Float32Array(nodeCount * 3);
+  for (let i = 0; i < nodeCount; i += 1) {
     const a = rand() * TAU;
     const b = Math.acos(rand() * 2 - 1);
     const shell = 1.85 + Math.pow(rand(), 0.38) * 1.5;
@@ -557,10 +596,23 @@ function makeScatter(seed: number) {
   return out;
 }
 
-function makePhases() {
+function getScatter(nodeCount: number, index: number) {
+  let scatters = scattersByNodeCount.get(nodeCount);
+  if (scatters === undefined) {
+    scatters = new Map();
+    scattersByNodeCount.set(nodeCount, scatters);
+  }
+  const cached = scatters.get(index);
+  if (cached !== undefined) return cached;
+  const scatter = makeScatter(0x9000 + index * 137, nodeCount);
+  scatters.set(index, scatter);
+  return scatter;
+}
+
+function makePhases(nodeCount: number) {
   const rand = mulberry32(0x51a7);
-  const out = new Float32Array(NODE_COUNT);
-  for (let i = 0; i < NODE_COUNT; i += 1) out[i] = rand();
+  const out = new Float32Array(nodeCount);
+  for (let i = 0; i < nodeCount; i += 1) out[i] = rand();
   return out;
 }
 
@@ -572,13 +624,17 @@ type HudRefs = {
   fpsRef: RefObject<HTMLSpanElement | null>;
 };
 
-function EntityPoints({ hud }: { hud: HudRefs }) {
-  const forms = useMemo(makeForms, []);
-  const phases = useMemo(makePhases, []);
-  const scatters = useMemo(() => forms.map((_, index) => makeScatter(0x9000 + index * 137)), [forms]);
-  const initialFrom = useMemo(() => forms[0].positions.slice(), [forms]);
-  const initialTo = useMemo(() => forms[1].positions.slice(), [forms]);
-  const initialScatter = useMemo(() => scatters[0].slice(), [scatters]);
+function EntityPoints({ hud, nodeCount, animate }: { hud: HudRefs; nodeCount: number; animate: boolean }) {
+  const initialCurrent = useMemo(() => getForm(nodeCount, 0), [nodeCount]);
+  const initialNext = useMemo(() => animate ? getForm(nodeCount, 1) : initialCurrent, [animate, initialCurrent, nodeCount]);
+  const phases = useMemo(() => makePhases(nodeCount), [nodeCount]);
+  const zeroPositions = useMemo(() => new Float32Array(nodeCount * 3), [nodeCount]);
+  const initialFrom = useMemo(() => initialCurrent.positions.slice(), [initialCurrent]);
+  const initialTo = useMemo(() => initialNext.positions.slice(), [initialNext]);
+  const initialScatter = useMemo(
+    () => animate ? getScatter(nodeCount, 0).slice() : new Float32Array(nodeCount * 3),
+    [animate, nodeCount],
+  );
   const materialRef = useRef<THREE.ShaderMaterial>(null);
   const geometryRef = useRef<THREE.BufferGeometry>(null);
   const groupRef = useRef<THREE.Group>(null);
@@ -590,28 +646,28 @@ function EntityPoints({ hud }: { hud: HudRefs }) {
     frames: 0,
     fpsStartedAt: 0,
   });
-  const color = useMemo(() => new THREE.Color(forms[0].color), [forms]);
-  const fromColor = useMemo(() => new THREE.Color(forms[0].color), [forms]);
-  const toColor = useMemo(() => new THREE.Color(forms[1].color), [forms]);
+  const color = useMemo(() => new THREE.Color(initialCurrent.color), [initialCurrent.color]);
+  const fromColor = useMemo(() => new THREE.Color(initialCurrent.color), [initialCurrent.color]);
+  const toColor = useMemo(() => new THREE.Color(initialNext.color), [initialNext.color]);
 
   const uniforms = useMemo(
     () => ({
       uTime: { value: 0 },
       uTransition: { value: 0 },
       uPointSize: { value: 3.8 },
-      uColor: { value: new THREE.Color(forms[0].color) },
+      uColor: { value: new THREE.Color(initialCurrent.color) },
       uOpacity: { value: 0.78 },
       uPointer: { value: new THREE.Vector2(0, 0) },
       uPointerActive: { value: 0 },
     }),
-    [forms],
+    [initialCurrent.color],
   );
 
   function publishStatus(phase: ModelStatus['phase']) {
     const state = stateRef.current;
     if (hud.formRef.current) hud.formRef.current.textContent = `${String(state.current + 1).padStart(2, '0')}/35`;
     if (hud.stateRef.current) hud.stateRef.current.textContent = phase === 'scatter' ? 'DISPERSE' : 'HOLD';
-    if (hud.nameRef.current) hud.nameRef.current.textContent = forms[state.current].name;
+    if (hud.nameRef.current) hud.nameRef.current.textContent = FORM_NAMES[state.current];
     if (hud.nextRef.current) hud.nextRef.current.textContent = String(state.next + 1).padStart(2, '0');
   }
 
@@ -621,9 +677,9 @@ function EntityPoints({ hud }: { hud: HudRefs }) {
     const from = geometry.getAttribute('fromPosition') as THREE.BufferAttribute;
     const to = geometry.getAttribute('toPosition') as THREE.BufferAttribute;
     const scatter = geometry.getAttribute('scatterPosition') as THREE.BufferAttribute;
-    from.array.set(forms[current].positions);
-    to.array.set(forms[next].positions);
-    scatter.array.set(scatters[current]);
+    from.array.set(getForm(nodeCount, current).positions);
+    to.array.set(getForm(nodeCount, next).positions);
+    scatter.array.set(getScatter(nodeCount, current));
     from.needsUpdate = true;
     to.needsUpdate = true;
     scatter.needsUpdate = true;
@@ -636,11 +692,11 @@ function EntityPoints({ hud }: { hud: HudRefs }) {
       const attribute = geometry.getAttribute(name) as THREE.BufferAttribute;
       attribute.setUsage(THREE.DynamicDrawUsage);
     });
-    writeAttributes(0, 1);
     publishStatus('hold');
   }, []);
 
   useFrame(({ clock, pointer }) => {
+    if (!animate) return;
     const state = stateRef.current;
     if (state.phaseStartedAt === 0) {
       state.phaseStartedAt = clock.elapsedTime;
@@ -659,7 +715,7 @@ function EntityPoints({ hud }: { hud: HudRefs }) {
       transition = Math.min(1, elapsed / TRANSITION_SECONDS);
       if (transition >= 1) {
         state.current = state.next;
-        state.next = (state.current + 1) % forms.length;
+        state.next = (state.current + 1) % FORM_COUNT;
         state.phase = 'hold';
         state.phaseStartedAt = clock.elapsedTime;
         transition = 0;
@@ -674,8 +730,8 @@ function EntityPoints({ hud }: { hud: HudRefs }) {
       currentUniforms.uTransition.value = transition;
       currentUniforms.uPointer.value.set(pointer.x, pointer.y);
       currentUniforms.uPointerActive.value += ((Math.abs(pointer.x) + Math.abs(pointer.y) > 0.002 ? 1 : 0) - currentUniforms.uPointerActive.value) * 0.1;
-      fromColor.set(forms[state.current].color);
-      toColor.set(forms[state.next].color);
+      fromColor.set(PALETTE[(state.current * 5 + 1) % PALETTE.length]);
+      toColor.set(PALETTE[(state.next * 5 + 1) % PALETTE.length]);
       color.lerpColors(fromColor, toColor, transition);
       currentUniforms.uColor.value.copy(color);
     }
@@ -700,7 +756,7 @@ function EntityPoints({ hud }: { hud: HudRefs }) {
     <group ref={groupRef} frustumCulled={false} scale={0.66}>
       <points frustumCulled={false}>
         <bufferGeometry ref={geometryRef}>
-          <bufferAttribute attach="attributes-position" args={[ZERO_POSITIONS, 3]} />
+          <bufferAttribute attach="attributes-position" args={[zeroPositions, 3]} />
           <bufferAttribute attach="attributes-fromPosition" args={[initialFrom, 3]} />
           <bufferAttribute attach="attributes-toPosition" args={[initialTo, 3]} />
           <bufferAttribute attach="attributes-scatterPosition" args={[initialScatter, 3]} />
@@ -720,12 +776,13 @@ function EntityPoints({ hud }: { hud: HudRefs }) {
   );
 }
 
-export const ModelScene = memo(function ModelScene() {
+export const ModelScene = memo(function ModelScene(props: ModelSceneProps) {
   const formRef = useRef<HTMLSpanElement>(null);
   const stateTextRef = useRef<HTMLSpanElement>(null);
   const nameRef = useRef<HTMLSpanElement>(null);
   const nextRef = useRef<HTMLSpanElement>(null);
   const fpsRef = useRef<HTMLSpanElement>(null);
+  const [sceneProfile, setSceneProfile] = useState(() => readSceneProfile(props));
   const hud = useMemo(
     () => ({
       formRef,
@@ -737,20 +794,58 @@ export const ModelScene = memo(function ModelScene() {
     [],
   );
 
+  useEffect(() => {
+    const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let frame = 0;
+    const updateProfile = () => {
+      window.cancelAnimationFrame(frame);
+      frame = window.requestAnimationFrame(() => {
+        const next = readSceneProfile(props);
+        setSceneProfile((current) => (
+          current.compact === next.compact
+          && current.reducedMotion === next.reducedMotion
+          && current.quality.nodeCount === next.quality.nodeCount
+          && current.quality.maxDpr === next.quality.maxDpr
+          && current.quality.animate === next.quality.animate
+            ? current
+            : next
+        ));
+      });
+    };
+
+    window.addEventListener('resize', updateProfile);
+    motionQuery.addEventListener('change', updateProfile);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener('resize', updateProfile);
+      motionQuery.removeEventListener('change', updateProfile);
+    };
+  }, [props.compact, props.reducedMotion]);
+
+  const { quality } = sceneProfile;
+
   return (
-    <div className="relative h-full w-full overflow-visible">
+    <div
+      className="relative h-full w-full overflow-visible"
+      data-testid="model-scene"
+      data-node-count={quality.nodeCount}
+      data-max-dpr={quality.maxDpr}
+      data-animate={quality.animate}
+    >
       <Canvas
         style={{ position: 'absolute', inset: '-10%', width: '120%', height: '120%' }}
         gl={{ antialias: false, alpha: true, powerPreference: 'high-performance' }}
-        dpr={[1, 1.25]}
+        dpr={[1, quality.maxDpr]}
+        frameloop={quality.animate ? 'always' : 'demand'}
+        fallback={<div className="model-scene-fallback" data-testid="particle-static-fallback" role="img" aria-label="SEK static particle silhouette"><span>SEK</span><small>ENTITY // STATIC FALLBACK</small></div>}
         performance={{ min: 0.75 }}
       >
         <PerspectiveCamera makeDefault position={[0, 0, 6.45]} fov={42} />
         <ambientLight intensity={0.45} />
-        <EntityPoints hud={hud} />
+        <EntityPoints key={quality.nodeCount} hud={hud} nodeCount={quality.nodeCount} animate={quality.animate} />
       </Canvas>
 
-      <div className="pointer-events-none absolute inset-0 z-10 mono text-[10px] uppercase tracking-[0.18em] text-[var(--fg-muted)]">
+      <div className="model-scene-hud pointer-events-none absolute inset-0 z-10 mono text-[10px] uppercase tracking-[0.18em] text-[var(--fg-muted)]">
         <div className="terminal-border absolute left-5 top-5 p-3 leading-5">
           ENTITY // ROUTE
           <br />
@@ -758,7 +853,7 @@ export const ModelScene = memo(function ModelScene() {
           <br />
           <b className="text-[var(--fg-primary)]">FORM</b> <span ref={formRef} className="glow">01/35</span>
           <br />
-          <b className="text-[var(--fg-primary)]">STATE</b> <span ref={stateTextRef} className="cyan">HOLD</span>
+          <b className="text-[var(--fg-primary)]">STATE</b> <span ref={stateTextRef} className="cyan" data-testid="particle-state">HOLD</span>
         </div>
         <div className="terminal-border absolute right-5 top-5 p-3 text-right leading-5">
           MODEL //
@@ -772,7 +867,7 @@ export const ModelScene = memo(function ModelScene() {
         <div className="terminal-border absolute bottom-5 left-5 p-3 leading-5">
           TELEMETRY //
           <br />
-          <b className="text-[var(--fg-primary)]">NODES</b> <span className="glow">{NODE_COUNT}</span>
+          <b className="text-[var(--fg-primary)]">NODES</b> <span className="danger">{quality.nodeCount}</span>
           <br />
           <b className="text-[var(--fg-primary)]">FLOW</b> <span className="cyan">SCATTER/GATHER</span>
         </div>

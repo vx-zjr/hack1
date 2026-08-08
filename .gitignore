@@ -7,6 +7,11 @@ release/
 visual-*.png
 visual-report.json
 .vite/
+.worktrees/
+.superpowers/
 .env
 .env.*
 !.env.example
+admin-backend/data/
+admin-backend/dist/
+admin-web/dist/
